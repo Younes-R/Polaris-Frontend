@@ -1,0 +1,61 @@
+export type TrackingType = "serialized" | "bulk";
+
+export type ResourceModel = {
+  id: string;
+  name: string;
+  description: string;
+  trackingType: TrackingType;
+  lowQuantityThreshold?: number;
+  availableCount: number;
+};
+
+export type DraftBundleItem = {
+  resourceModelId: string;
+  name: string;
+  trackingType: TrackingType;
+  requestedQuantity: number;
+};
+
+export type AssignmentRequestItem = {
+  id: string;
+  resourceModelId: string;
+  resourceModelName: string;
+  trackingType: TrackingType;
+  requestedQuantity: number;
+  itemStatus: "pending" | "approved" | "refused";
+  approvedQuantity?: number;
+  assignedUnitIds?: string[];
+  refusalReason?: string;
+};
+
+export type AssignmentRequest = {
+  id: string;
+  userId: string;
+  status: "pending" | "partially_approved" | "approved" | "refused" | "cancelled";
+  purpose: string;
+  location?: string;
+  neededByDate?: string;
+  returnDate?: string;
+  createdAt: string;
+  items: AssignmentRequestItem[];
+  requesterName?: string;
+  requesterEmail?: string;
+  reviewedByUserId?: string;
+};
+
+export type SerializedUnit = {
+  id: string;
+  resourceModelId: string;
+  serialNumber: string;
+  location: string;
+  state: "in_service" | "in_maintenance" | "out_of_service";
+  isAssigned: boolean;
+};
+
+export type BulkStock = {
+  id: string;
+  resourceModelId: string;
+  location: string;
+  quantity: number;
+  lowQuantityThreshold?: number;
+};
