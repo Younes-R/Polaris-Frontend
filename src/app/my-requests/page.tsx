@@ -72,9 +72,6 @@ export default function MyRequestsPage() {
                         {item.requestedQuantity}{" "}
                         {item.requestedQuantity === 1 ? "unit" : "units"}
                       </span>
-                      <span className={`status-badge small ${item.itemStatus}`}>
-                        {item.itemStatus}
-                      </span>
                     </div>
                     {item.itemStatus === "approved" &&
                       item.trackingType === "serialized" &&

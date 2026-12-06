@@ -293,14 +293,22 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
 
         let status: AssignmentRequest["status"] = "pending";
         const statuses = updatedItems.map((item) => item.itemStatus);
-        if (statuses.every((status) => status === "approved")) {
-          status = "approved";
-        } else if (statuses.every((status) => status === "refused")) {
+        if (statuses.every((itemStatus) => itemStatus === "refused")) {
           status = "refused";
         } else if (
-          statuses.some((status) => status === "approved") ||
-          statuses.some((status) => status === "refused")
+          statuses.every((itemStatus) => itemStatus === "approved") &&
+          updatedItems.every((item) => {
+            if (item.itemStatus !== "approved") return true;
+            const approvedQuantity =
+              item.trackingType === "serialized" &&
+              item.assignedUnitIds !== undefined
+                ? item.assignedUnitIds.length
+                : (item.approvedQuantity ?? item.requestedQuantity);
+            return approvedQuantity >= item.requestedQuantity;
+          })
         ) {
+          status = "approved";
+        } else if (statuses.some((itemStatus) => itemStatus !== "pending")) {
           status = "partially_approved";
         }
 

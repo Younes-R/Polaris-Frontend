@@ -296,6 +296,12 @@ select {
   padding: 0 8px;
 }
 
+.add-feedback:not(:empty) {
+  color: #397252;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .resource-card .tracking-note {
   min-height: 38px;
   padding-top: 12px;
