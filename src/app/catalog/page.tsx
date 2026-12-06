@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { resources, usePolarisStore } from "../polaris-store";
 import type { ResourceModel } from "../polaris-types";
 
@@ -111,9 +111,10 @@ export default function CatalogPage() {
                 [resource.id]: quantity,
               }))
             }
-            onAdd={() =>
+            onAdd={() => {
               addToBundle(resource, quantities[resource.id] ?? 1)
-            }
+              setQuantities((current) => ({ ...current, [resource.id]: 1 }));
+            }}
           />
         ))}
       </div>
@@ -286,6 +287,25 @@ function ResourceCard({
   onQuantityChange: (quantity: number) => void;
   onAdd: () => void;
 }) {
+  const [addedMessage, setAddedMessage] = useState("");
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    },
+    [],
+  );
+
+  function handleAdd() {
+    onAdd();
+    setAddedMessage(
+      `Added ${quantity} ${resource.trackingType === "bulk" ? "pieces" : quantity === 1 ? "unit" : "units"} of ${resource.name} to your bundle.`,
+    );
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    timeoutRef.current = setTimeout(() => setAddedMessage(""), 3000);
+  }
+
   return (
     <article className="resource-card">
       <div className="resource-card-top">
@@ -324,10 +344,13 @@ function ResourceCard({
             }
           />
         </label>
-        <button className="button primary" type="button" onClick={onAdd}>
+        <button className="button primary" type="button" onClick={handleAdd}>
           Add to bundle
         </button>
       </div>
+      <p className="add-feedback" role="status" aria-live="polite">
+        {addedMessage}
+      </p>
       <p className="tracking-note">
         {resource.trackingType === "serialized"
           ? "Specific serial units are assigned upon approval."

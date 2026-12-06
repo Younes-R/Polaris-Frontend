@@ -152,4 +152,19 @@ you can check `docs/Polaris-Relational Model v2.drawio.xml` for the full relatio
 
 ### Decisions & Changes Log
 
--
+- Resolved Flow 2 review feedback: catalog additions show confirmation and reset the quantity input; short fulfillment sets the request to `partially_approved`; `/my-requests` shows status only at the bundle level.
+
+# 6. Reviews
+
+## Flow 2
+
+After testing the UI, I noticed some bugs:
+
+1.  [FIXED]issue:
+    in `/catalog`, when a user clicks on `Add to bundle` for a resource, there is no visual feedback that tells them the action did go through (a msg saying added to the bundle and then the quantity field set to 1 or 0 again). because of that, I clicked on the button several times because I thought it did not work, only to discover later that it worked and I orderd the same quantity several times
+    fix: adding a visual feedback so that the user knows the action of the button did go through
+2.  [FIXED]issue:
+    in `/my-reuqests` and `requests`, a `partially pproved` state is defined as a state where we refuse the assignment of at least one resource from the reuqest bundle totally. but we should also include the scenario where we assign a smaller number then the requested from a resource. E.g, the request of ID "REQ-2026-685071", where the user asked for 2 units of Raspberry Pi 4, but we assigned one only (either because it is unavailable or because we intentionally did not want to give them 2 units), this case should be classified as partially approved, not approved
+    fix: the partially approved case should also include when we assign a less than requested number from a resource in a bundle
+3.  [FIXED] issue: in `my-requests`, a partially approved requests has a state of "partially approved" in the header of its card, but the individual items that are partially approved show a state of "approved", instead of "partially approved"
+    fix: do not show the state of individual items at all. showing that the entire request bundle is partially approved is enough
