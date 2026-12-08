@@ -13,6 +13,8 @@ import type {
   BulkStock,
   DraftBundleItem,
   ResourceModel,
+  ResourceEvent,
+  ResourceEventType,
   SerializedUnit,
 } from "./polaris-types";
 
@@ -80,6 +82,12 @@ export const bulkStocksSeed: BulkStock[] = [
   { id: "bulk-wires", resourceModelId: "jumper-wires", location: "Storeroom / Bin B1", quantity: 850, lowQuantityThreshold: 100 },
 ];
 
+function stateForEvent(type: ResourceEventType): SerializedUnit["state"] {
+  if (type === "breakdown") return "out_of_service";
+  if (type === "preventive_maintenance") return "in_maintenance";
+  return "in_service";
+}
+
 const initialRequests: AssignmentRequest[] = [
   {
     id: "REQ-2026-0042",
@@ -96,8 +104,10 @@ const initialRequests: AssignmentRequest[] = [
         resourceModelId: "breadboard",
         resourceModelName: "Solderless Breadboard",
         trackingType: "serialized",
-        requestedQuantity: 4,
+        requestedQuantity: 1,
         itemStatus: "approved",
+        approvedQuantity: 1,
+        assignedUnitIds: ["unit-bb-3"],
       },
     ],
     requesterName: "Maya Chen",
@@ -141,6 +151,7 @@ type PolarisStore = {
   requests: AssignmentRequest[];
   serializedUnits: SerializedUnit[];
   bulkStocks: BulkStock[];
+  events: ResourceEvent[];
   addToBundle: (resource: ResourceModel, quantity: number) => void;
   updateBundleQuantity: (resourceModelId: string, quantity: number) => void;
   removeFromBundle: (resourceModelId: string) => void;
@@ -155,6 +166,14 @@ type PolarisStore = {
     requestId: string,
     decisions: AssignmentRequestItem[],
   ) => void;
+  processUnitReturn: (
+    serializedStockId: string,
+    event?: { type: ResourceEventType; description?: string },
+  ) => boolean;
+  logUnitEvent: (
+    serializedStockId: string,
+    event: { type: ResourceEventType; description?: string },
+  ) => boolean;
 };
 
 const StoreContext = createContext<PolarisStore | null>(null);
@@ -167,6 +186,7 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
     useState<SerializedUnit[]>(serializedUnitsSeed);
   const [bulkStocks, setBulkStocks] =
     useState<BulkStock[]>(bulkStocksSeed);
+  const [events, setEvents] = useState<ResourceEvent[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -178,11 +198,45 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
           requests?: AssignmentRequest[];
           serializedUnits?: SerializedUnit[];
           bulkStocks?: BulkStock[];
+          events?: ResourceEvent[];
         };
+        const restoredUnits = parsed.serializedUnits ?? serializedUnitsSeed;
+        const restoredRequests = parsed.requests ?? initialRequests;
+        const seedLoanUnit = restoredUnits.find(
+          (unit) => unit.id === "unit-bb-3" && unit.isAssigned,
+        );
+        const seedLoanAlreadyLinked = restoredRequests.some((request) =>
+          request.items.some((item) =>
+            item.assignedUnitIds?.includes("unit-bb-3"),
+          ),
+        );
+        const migratedRequests =
+          seedLoanUnit && !seedLoanAlreadyLinked
+            ? restoredRequests.map((request) =>
+                request.id === "REQ-2026-0042"
+                  ? {
+                      ...request,
+                      items: request.items.map((item) =>
+                        item.id === "REQ-2026-0042-1"
+                          ? {
+                              ...item,
+                              requestedQuantity: 1,
+                              approvedQuantity: 1,
+                              assignedUnitIds: [seedLoanUnit.id],
+                            }
+                          : item,
+                      ),
+                    }
+                  : request,
+              )
+            : restoredRequests;
         if (parsed.bundle) setBundle(parsed.bundle);
-        if (parsed.requests) setRequests(parsed.requests);
-        if (parsed.serializedUnits) setSerializedUnits(parsed.serializedUnits);
+        if (parsed.requests || seedLoanUnit) setRequests(migratedRequests);
+        if (parsed.serializedUnits || seedLoanUnit) {
+          setSerializedUnits(restoredUnits);
+        }
         if (parsed.bulkStocks) setBulkStocks(parsed.bulkStocks);
+        if (parsed.events) setEvents(parsed.events);
       }
     } finally {
       setLoaded(true);
@@ -193,9 +247,9 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
     if (!loaded) return;
     window.localStorage.setItem(
       "polaris-flow-1",
-      JSON.stringify({ bundle, requests, serializedUnits, bulkStocks }),
+      JSON.stringify({ bundle, requests, serializedUnits, bulkStocks, events }),
     );
-  }, [bundle, requests, serializedUnits, bulkStocks, loaded]);
+  }, [bundle, requests, serializedUnits, bulkStocks, events, loaded]);
 
   function addToBundle(resource: ResourceModel, quantity: number) {
     const safeQuantity = Math.max(1, Math.floor(quantity));
@@ -352,6 +406,88 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  function createResourceEvent(
+    unit: SerializedUnit,
+    type: ResourceEventType,
+    description?: string,
+  ): ResourceEvent | null {
+    const resource = resources.find(
+      (entry) => entry.id === unit.resourceModelId,
+    );
+    if (!resource) return null;
+
+    return {
+      id: `event-${unit.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      serializedStockId: unit.id,
+      serialNumber: unit.serialNumber,
+      resourceModelId: resource.id,
+      resourceModelName: resource.name,
+      type,
+      description: description?.trim() || undefined,
+      loggedByUserId: "manager-current",
+      loggedByName: "Lab Manager",
+      createdAt: new Date().toISOString(),
+    };
+  }
+
+  function processUnitReturn(
+    serializedStockId: string,
+    event?: { type: ResourceEventType; description?: string },
+  ): boolean {
+    const unit = serializedUnits.find(
+      (entry) => entry.id === serializedStockId,
+    );
+    if (!unit?.isAssigned) return false;
+
+    const resourceEvent = event
+      ? createResourceEvent(unit, event.type, event.description)
+      : null;
+    if (event && !resourceEvent) return false;
+
+    setSerializedUnits((current) =>
+      current.map((entry) =>
+        entry.id === serializedStockId
+          ? {
+              ...entry,
+              isAssigned: false,
+              state: event ? stateForEvent(event.type) : "in_service",
+            }
+          : entry,
+      ),
+    );
+    if (resourceEvent) {
+      setEvents((current) => [resourceEvent, ...current]);
+    }
+    return true;
+  }
+
+  function logUnitEvent(
+    serializedStockId: string,
+    event: { type: ResourceEventType; description?: string },
+  ): boolean {
+    const unit = serializedUnits.find(
+      (entry) => entry.id === serializedStockId,
+    );
+    if (!unit) return false;
+
+    const resourceEvent = createResourceEvent(
+      unit,
+      event.type,
+      event.description,
+    );
+    if (!resourceEvent) return false;
+
+    setSerializedUnits((current) =>
+      current.map((entry) =>
+        entry.id === serializedStockId
+          ? { ...entry, state: stateForEvent(event.type) }
+          : entry,
+      ),
+    );
+    setEvents((current) => [resourceEvent, ...current]);
+    return true;
+  }
+
   return (
     <StoreContext.Provider
       value={{
@@ -359,12 +495,15 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
         requests,
         serializedUnits,
         bulkStocks,
+        events,
         addToBundle,
         updateBundleQuantity,
         removeFromBundle,
         clearBundle: () => setBundle([]),
         submitRequest,
         saveDecisions,
+        processUnitReturn,
+        logUnitEvent,
       }}
     >
       {children}

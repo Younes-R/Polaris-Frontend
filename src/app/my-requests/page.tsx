@@ -78,15 +78,22 @@ export default function MyRequestsPage() {
                       item.assignedUnitIds &&
                       item.assignedUnitIds.length > 0 && (
                         <div className="fulfillment-detail">
-                          Assigned:{" "}
                           {item.assignedUnitIds
-                            .map(
-                              (id) =>
-                                serializedUnits.find((unit) => unit.id === id)
-                                  ?.serialNumber,
-                            )
-                            .filter(Boolean)
-                            .join(", ")}
+                            .map((id) => {
+                              const unit = serializedUnits.find(
+                                (entry) => entry.id === id,
+                              );
+                              return (
+                                <span key={id}>
+                                  {unit?.isAssigned
+                                    ? "Currently loaned"
+                                    : unit
+                                      ? "Returned to lab"
+                                      : "Unit status unavailable"}
+                                  : {unit?.serialNumber ?? id}
+                                </span>
+                              );
+                            })}
                         </div>
                       )}
                     {item.itemStatus === "approved" &&

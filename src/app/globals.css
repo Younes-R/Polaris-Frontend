@@ -936,6 +936,149 @@ select {
   font-size: 13px;
 }
 
+.inventory-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.inventory-tab {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.inventory-tab.active {
+  border-bottom-color: var(--foreground);
+  color: var(--foreground);
+}
+
+.loan-list,
+.event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.loan-card,
+.event-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: white;
+}
+
+.loan-card-main,
+.event-card-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.loan-card-main h2,
+.event-card-heading h2 {
+  margin-bottom: 4px;
+  font-size: 18px;
+}
+
+.loan-card-main > div > p:last-child {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.loan-meta,
+.event-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding-top: 12px;
+  border-top: 1px solid #edf0f3;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.loan-meta strong {
+  color: var(--foreground);
+}
+
+.event-card-heading time {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.event-description {
+  color: var(--muted);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.inventory-action {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.inventory-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px;
+}
+
+.inventory-dialog-form > label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #505663;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.inventory-dialog-form select,
+.inventory-dialog-form textarea {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  color: var(--foreground);
+}
+
+.inventory-dialog-form textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+
+.inventory-dialog-location,
+.optional-label {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.inventory-dialog-actions {
+  display: flex;
+  justify-content: end;
+  gap: 8px;
+}
+
+.fulfillment-detail span {
+  display: block;
+}
+
 @media (max-width: 900px) {
   .resource-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1024,7 +1167,12 @@ select {
   }
 
   .inventory-card-header,
-  .unit-row {
+  .unit-row,
+  .loan-card-main {
     align-items: start;
+  }
+
+  .inventory-tabs {
+    overflow-x: auto;
   }
 }

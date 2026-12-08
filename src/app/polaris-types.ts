@@ -59,3 +59,21 @@ export type BulkStock = {
   quantity: number;
   lowQuantityThreshold?: number;
 };
+
+export type ResourceEventType =
+  | "breakdown"
+  | "repair"
+  | "preventive_maintenance";
+
+export type ResourceEvent = {
+  id: string;
+  serializedStockId: string;
+  serialNumber: string;
+  resourceModelId: string;
+  resourceModelName: string;
+  type: ResourceEventType;
+  description?: string;
+  loggedByUserId: string;
+  loggedByName?: string;
+  createdAt: string;
+};
