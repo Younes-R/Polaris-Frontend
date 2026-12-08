@@ -4,6 +4,7 @@ export type ResourceModel = {
   id: string;
   name: string;
   description: string;
+  image?: string;
   trackingType: TrackingType;
   lowQuantityThreshold?: number;
   availableCount: number;
@@ -58,6 +59,7 @@ export type BulkStock = {
   location: string;
   quantity: number;
   lowQuantityThreshold?: number;
+  serialNumber?: string;
 };
 
 export type ResourceEventType =
@@ -75,5 +77,48 @@ export type ResourceEvent = {
   description?: string;
   loggedByUserId: string;
   loggedByName?: string;
+  createdAt: string;
+};
+
+export type NewResourceModelInput = {
+  name: string;
+  description?: string;
+  image?: string;
+  trackingType: TrackingType;
+  lowQuantityThreshold?: number;
+};
+
+export type SerializedAcquisitionRowInput = {
+  serialNumber: string;
+  location?: string;
+};
+
+export type BulkKitRowInput = {
+  serialNumber?: string;
+  numberOfPieces: number;
+};
+
+export type AcquisitionFormState = {
+  modelMode: "existing" | "new";
+  resourceModelId?: string;
+  newModel?: NewResourceModelInput;
+  supplier: string;
+  acquisitionDate: string;
+  defaultLocation: string;
+  quantity: number;
+  serializedRows: SerializedAcquisitionRowInput[];
+  bulkKitRows: BulkKitRowInput[];
+};
+
+export type Acquisition = {
+  id: string;
+  resourceModelId: string;
+  resourceModelName: string;
+  trackingType: TrackingType;
+  supplier: string;
+  acquisitionDate: string;
+  defaultLocation: string;
+  quantity: number;
+  totalPiecesAdded?: number;
   createdAt: string;
 };

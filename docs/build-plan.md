@@ -157,9 +157,45 @@ you can check `docs/Polaris-Relational Model v2.drawio.xml` for the full relatio
 - **Broken/damaged unit returned:** Must clear `isAssigned` (`false`) so the borrower isn't still holding it, while keeping it out of available fulfillment (`in_maintenance` or `out_of_service`) until fixed/cleared.
 - **Event with empty description:** Allow `description` to be optional (matching `description?` in the v2 model) without blocking submission.
 
-### Flow 4: Recording Acquisitions & Restocking Inventory
+### Flow 4: Registering Resource Acquisitions & Restocking Inventory
 
-- `[To be detailed]`
+**Goal:** Allow lab staff to record incoming acquisitions (`Acquisition`) for either an existing or newly created `ResourceModel`, with a multi-step flow that adapts to `serialized` units vs. `bulk` kits/boxes.
+
+**Routes Involved:**
+
+- `/acquisitions` — View recorded acquisitions and launch the multi-step **Register New Acquisition** modal/drawer.
+- `/inventory` — Verify newly added `ResourceModel` entries, `SerializedStock` units, and `BulkStock` piece counts/locations.
+
+**Mock Data Shapes (Frontend):**
+
+- `NewResourceModelInput`: `{ name: string; description?: string; image?: string; trackingType: 'serialized' | 'bulk'; lowQuantityThreshold?: number }`
+- `SerializedAcquisitionRowInput`: `{ serialNumber: string; location?: string }` (falls back to the acquisition's `defaultLocation` when `location` is omitted)
+- `BulkKitRowInput`: `{ serialNumber?: string; numberOfPieces: number }` (each row represents one kit/box; total bulk pieces added = sum of `numberOfPieces`)
+- `AcquisitionFormState`: `{ modelMode: 'existing' | 'new'; resourceModelId?: string; newModel?: NewResourceModelInput; supplier: string; acquisitionDate: string; defaultLocation: string; quantity: number; serializedRows: SerializedAcquisitionRowInput[]; bulkKitRows: BulkKitRowInput[] }`
+- `AcquisitionMock`: `{ id: string; resourceModelId: string; resourceModelName: string; trackingType: 'serialized' | 'bulk'; supplier: string; acquisitionDate: string; defaultLocation: string; quantity: number; totalPiecesAdded?: number; createdAt: string }`
+
+**Step-by-Step User Flow:**
+
+1. **Start Acquisition:**
+   - User opens `/acquisitions` and clicks **Register New Acquisition** to open a 3-step form/modal.
+2. **Step 1 — Choose Model Source:**
+   - User selects whether the acquisition is for an **Existing Resource Model** or a **New Resource Model**.
+3. **Step 2 — Select or Create `ResourceModel`:**
+   - _Existing:_ User selects a `ResourceModel` from a list/dropdown, establishing its `trackingType` (`serialized` | `bulk`).
+   - _New:_ User fills out the new `ResourceModel` details (including `trackingType` and `lowQuantityThreshold`), creating the model and passing its `trackingType` to Step 3.
+4. **Step 3 — Enter Acquisition Info & Auto-Generate Item Rows:**
+   - User enters `supplier`, acquisition date, default `location`, and `quantity` (number of units for `serialized`, or number of kits/boxes for `bulk`).
+   - **How `quantity` maps to rows:** When `trackingType === 'serialized'`, `quantity` is the number of individual units (e.g., `5` → `serializedRows` has length `5`). When `trackingType === 'bulk'`, `quantity` is the number of kits/boxes (e.g., `2` → `bulkKitRows` has length `2`), where each row has its own `numberOfPieces` (e.g., `1500` and `1500`) and optional `serialNumber`.
+   - Changing `quantity` auto-generates that number of rows while preserving already-entered values where possible:
+     - **If `serialized`:** Each row requires a `serialNumber` (and inherits `defaultLocation`, with optional override).
+     - **If `bulk` (kit/box model):** Each row represents one kit/box and asks for a `serialNumber` (optional, non-PK) and `numberOfPieces`.
+5. **Save & Update Mock State:**
+   - User validates inputs (non-empty serials for serialized units, positive piece counts for bulk kits, gentle warning on duplicate serial tags) and clicks **Save**.
+   - Creates the `Acquisition` record and updates mock `SerializedStock` units or `BulkStock` piece totals (visible on `/acquisitions` and `/inventory`).
+
+**Deferred / Future Enhancements:**
+
+- **Bulk / Paste Serial Helper:** Allow pasting comma- or newline-separated serial numbers to auto-populate serialized rows instead of typing each one manually.
 
 ---
 
@@ -170,6 +206,7 @@ you can check `docs/Polaris-Relational Model v2.drawio.xml` for the full relatio
 - [x] Built Flow 1 (`/catalog`, bundle drawer, and `/my-requests`) with realistic mock catalog and request data, persisted local mock state, filtering, quantities, submission, and request history.
 - [x] Built Flow 2 (`/requests` and `/inventory`) with request queue filtering, per-line approve/refuse decisions, serialized unit selection, bulk quantity fulfillment, stock updates, read-only finalized requests, and cross-route persistence.
 - [x] Built Flow 3 (`/inventory` active loans/returns and event history) with working-order returns, return-time events, standalone equipment events, persisted unit state, and request views reflecting returned units.
+- [x] Built Flow 4 (`/acquisitions` and `/inventory`) with a three-step acquisition form for existing/new models, serial-unit and bulk-kit rows, duplicate-tag warnings, and persisted inventory restocking.
 
 ### In Progress
 

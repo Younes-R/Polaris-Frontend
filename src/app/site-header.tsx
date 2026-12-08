@@ -42,6 +42,14 @@ export function SiteHeader() {
         >
           Inventory
         </Link>
+        <Link
+          className={
+            pathname === "/acquisitions" ? "nav-link active" : "nav-link"
+          }
+          href="/acquisitions"
+        >
+          Acquisitions
+        </Link>
       </nav>
       <button
         className="bundle-button"
