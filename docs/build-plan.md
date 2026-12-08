@@ -127,7 +127,35 @@ you can check `docs/Polaris-Relational Model v2.drawio.xml` for the full relatio
 
 ### Flow 3: Returning Borrowed Equipment & Logging Maintenance/Breakdown Events
 
-- `[To be detailed]`
+**Goal:** Allow lab staff to record the return of assigned `SerializedStock` units, update unit availability/state (`in_service` | `in_maintenance` | `out_of_service`), and log `ResourceEvent` records (`breakdown` | `repair` | `preventive_maintenance`).
+
+**Routes Involved:**
+
+- `/inventory` (with an **Active Loans / Returns** view or tab + unit event history) — Process returns of assigned serialized units and inspect unit states and event logs.
+- Optional `/events` view or modal/drawer — View all logged `ResourceEvent` records and log standalone breakdown, repair, or preventive maintenance events.
+
+**Mock Data Shapes (Frontend):**
+
+- `ResourceEventMock`: `{ id: string; serializedStockId: string; serialNumber: string; resourceModelId: string; resourceModelName: string; type: 'breakdown' | 'repair' | 'preventive_maintenance'; description?: string; loggedByUserId: string; loggedByName?: string; createdAt: string }`
+
+**Step-by-Step User Flow:**
+
+1. **Locate Assigned Units:**
+   - Staff opens the returns/active loans view and sees `SerializedStock` units currently marked as assigned (`isAssigned === true`), showing serial number, resource model, location, and associated request/borrower details.
+2. **Process Return Per Unit:**
+   - Staff selects **Return** on a unit (or batch of units from a request).
+   - If returned in working order: sets `isAssigned = false` and `state = 'in_service'` so the unit can be assigned again in Flow 2.
+   - If a breakdown, repair, or maintenance event occurred during use: sets `isAssigned = false`, creates a `ResourceEventMock` with `type` (`breakdown` | `repair` | `preventive_maintenance`), optional `description`, and `createdAt`, and updates `state` (`in_maintenance` or `out_of_service` as appropriate).
+3. **Log Standalone Equipment Event:**
+   - Staff can also trigger **Log Event** directly on a `SerializedStock` item from `/inventory` to record `breakdown`, `repair`, or `preventive_maintenance` and update its `state`.
+4. **Verify State Across Views:**
+   - `/inventory` reflects updated unit assignment status, unit `state`, and recorded events.
+   - Request/loan views reflect that returned units are back in the lab.
+
+**Edge Cases to Handle in Mock UI:**
+
+- **Broken/damaged unit returned:** Must clear `isAssigned` (`false`) so the borrower isn't still holding it, while keeping it out of available fulfillment (`in_maintenance` or `out_of_service`) until fixed/cleared.
+- **Event with empty description:** Allow `description` to be optional (matching `description?` in the v2 model) without blocking submission.
 
 ### Flow 4: Recording Acquisitions & Restocking Inventory
 
@@ -141,6 +169,7 @@ you can check `docs/Polaris-Relational Model v2.drawio.xml` for the full relatio
 
 - [x] Built Flow 1 (`/catalog`, bundle drawer, and `/my-requests`) with realistic mock catalog and request data, persisted local mock state, filtering, quantities, submission, and request history.
 - [x] Built Flow 2 (`/requests` and `/inventory`) with request queue filtering, per-line approve/refuse decisions, serialized unit selection, bulk quantity fulfillment, stock updates, read-only finalized requests, and cross-route persistence.
+- [x] Built Flow 3 (`/inventory` active loans/returns and event history) with working-order returns, return-time events, standalone equipment events, persisted unit state, and request views reflecting returned units.
 
 ### In Progress
 
@@ -153,6 +182,7 @@ you can check `docs/Polaris-Relational Model v2.drawio.xml` for the full relatio
 ### Decisions & Changes Log
 
 - Resolved Flow 2 review feedback: catalog additions show confirmation and reset the quantity input; short fulfillment sets the request to `partially_approved`; `/my-requests` shows status only at the bundle level.
+- Flow 3 event states: breakdown sets a unit to `out_of_service`, preventive maintenance sets it to `in_maintenance`, and repair or a working-order return sets it to `in_service`.
 
 # 6. Reviews
 

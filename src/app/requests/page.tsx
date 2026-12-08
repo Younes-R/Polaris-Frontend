@@ -327,15 +327,16 @@ export default function RequestsPage() {
                             item.trackingType === "serialized" &&
                             item.assignedUnitIds && (
                               <p>
-                                Assigned:{" "}
                                 {item.assignedUnitIds
-                                  .map(
-                                    (id) =>
-                                      serializedUnits.find(
-                                        (unit) => unit.id === id,
-                                      )?.serialNumber,
-                                  )
-                                  .filter(Boolean)
+                                  .map((id) => {
+                                    const unit = serializedUnits.find(
+                                      (entry) => entry.id === id,
+                                    );
+                                    if (!unit) {
+                                      return `Unit status unavailable: ${id}`;
+                                    }
+                                    return `${unit.isAssigned ? "On loan" : "Returned to lab"}: ${unit.serialNumber}`;
+                                  })
                                   .join(", ")}
                               </p>
                             )}
