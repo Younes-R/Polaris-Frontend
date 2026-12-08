@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { resources, usePolarisStore } from "../polaris-store";
+import { usePolarisStore } from "../polaris-store";
 import type { ResourceEventType, SerializedUnit } from "../polaris-types";
 
 type InventoryTab = "stock" | "loans" | "events";
@@ -24,6 +24,7 @@ export default function InventoryPage() {
     bulkStocks,
     requests,
     events,
+    resourceModels,
     processUnitReturn,
     logUnitEvent,
   } = usePolarisStore();
@@ -146,7 +147,7 @@ export default function InventoryPage() {
           role="tabpanel"
           aria-labelledby="stock-tab"
         >
-          {resources.map((resource) => {
+          {resourceModels.map((resource) => {
             if (resource.trackingType === "serialized") {
               const units = serializedUnits.filter(
                 (unit) => unit.resourceModelId === resource.id,
@@ -206,12 +207,16 @@ export default function InventoryPage() {
               );
             }
 
-            const stock = bulkStocks.find(
+            const stocks = bulkStocks.filter(
               (entry) => entry.resourceModelId === resource.id,
             );
-            if (!stock) return null;
-            const low =
-              stock.quantity < (stock.lowQuantityThreshold ?? 0);
+            const totalQuantity = stocks.reduce(
+              (total, stock) => total + stock.quantity,
+              0,
+            );
+            const threshold =
+              stocks[0]?.lowQuantityThreshold ?? resource.lowQuantityThreshold;
+            const low = totalQuantity < (threshold ?? 0);
 
             return (
               <article className="inventory-card" key={resource.id}>
@@ -221,20 +226,33 @@ export default function InventoryPage() {
                     <h2>{resource.name}</h2>
                   </div>
                   <div className="bulk-total">
-                    <strong>{stock.quantity}</strong>
+                    <strong>{totalQuantity}</strong>
                     <span>pieces</span>
                   </div>
                 </div>
                 {low && (
                   <div className="low-stock inventory-low">
-                    Low stock: below {stock.lowQuantityThreshold} piece
+                    Low stock: below {threshold} piece
                     threshold
                   </div>
                 )}
-                <div className="bulk-location">
-                  <span>Location</span>
-                  <strong>{stock.location}</strong>
-                </div>
+                {stocks.length === 0 ? (
+                  <p className="inventory-empty">No tracked stock</p>
+                ) : (
+                  <div className="bulk-stock-list">
+                    {stocks.map((stock) => (
+                      <div className="bulk-stock-row" key={stock.id}>
+                        <div>
+                          <span>{stock.location}</span>
+                          {stock.serialNumber && (
+                            <small>Tag: {stock.serialNumber}</small>
+                          )}
+                        </div>
+                        <strong>{stock.quantity} pieces</strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </article>
             );
           })}
@@ -256,7 +274,7 @@ export default function InventoryPage() {
           ) : (
             activeLoans.map((unit) => {
               const { request } = getLoanForUnit(unit);
-              const resource = resources.find(
+              const resource = resourceModels.find(
                 (entry) => entry.id === unit.resourceModelId,
               );
               return (
@@ -380,7 +398,7 @@ export default function InventoryPage() {
             </div>
             <form className="inventory-dialog-form" onSubmit={handleSubmit}>
               <p className="inventory-dialog-location">
-                {resources.find(
+                {resourceModels.find(
                   (resource) => resource.id === selectedUnit.resourceModelId,
                 )?.name}{" "}
                 · {selectedUnit.location}

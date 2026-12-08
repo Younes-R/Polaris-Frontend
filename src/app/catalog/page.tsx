@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { resources, usePolarisStore } from "../polaris-store";
+import { usePolarisStore } from "../polaris-store";
 import type { ResourceModel } from "../polaris-types";
 
 export default function CatalogPage() {
@@ -18,6 +18,7 @@ export default function CatalogPage() {
   const [error, setError] = useState("");
   const {
     bundle,
+    resourceModels,
     addToBundle,
     updateBundleQuantity,
     removeFromBundle,
@@ -29,7 +30,7 @@ export default function CatalogPage() {
     if (window.location.hash === "#bundle") setSheetOpen(true);
   }, []);
 
-  const filtered = resources.filter((resource) => {
+  const filtered = resourceModels.filter((resource) => {
     const matchesSearch =
       resource.name.toLowerCase().includes(search.toLowerCase()) ||
       resource.description.toLowerCase().includes(search.toLowerCase());

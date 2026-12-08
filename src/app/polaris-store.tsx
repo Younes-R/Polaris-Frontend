@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import type {
+  Acquisition,
+  AcquisitionFormState,
   AssignmentRequest,
   AssignmentRequestItem,
   BulkStock,
@@ -147,6 +149,8 @@ const initialRequests: AssignmentRequest[] = [
 ];
 
 type PolarisStore = {
+  resourceModels: ResourceModel[];
+  acquisitions: Acquisition[];
   bundle: DraftBundleItem[];
   requests: AssignmentRequest[];
   serializedUnits: SerializedUnit[];
@@ -174,11 +178,14 @@ type PolarisStore = {
     serializedStockId: string,
     event: { type: ResourceEventType; description?: string },
   ) => boolean;
+  registerAcquisition: (form: AcquisitionFormState) => Acquisition | null;
 };
 
 const StoreContext = createContext<PolarisStore | null>(null);
 
 export function PolarisStoreProvider({ children }: { children: ReactNode }) {
+  const [resourceModels, setResourceModels] = useState<ResourceModel[]>(resources);
+  const [acquisitions, setAcquisitions] = useState<Acquisition[]>([]);
   const [bundle, setBundle] = useState<DraftBundleItem[]>([]);
   const [requests, setRequests] =
     useState<AssignmentRequest[]>(initialRequests);
@@ -199,6 +206,8 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
           serializedUnits?: SerializedUnit[];
           bulkStocks?: BulkStock[];
           events?: ResourceEvent[];
+          resourceModels?: ResourceModel[];
+          acquisitions?: Acquisition[];
         };
         const restoredUnits = parsed.serializedUnits ?? serializedUnitsSeed;
         const restoredRequests = parsed.requests ?? initialRequests;
@@ -231,6 +240,8 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
               )
             : restoredRequests;
         if (parsed.bundle) setBundle(parsed.bundle);
+        if (parsed.resourceModels) setResourceModels(parsed.resourceModels);
+        if (parsed.acquisitions) setAcquisitions(parsed.acquisitions);
         if (parsed.requests || seedLoanUnit) setRequests(migratedRequests);
         if (parsed.serializedUnits || seedLoanUnit) {
           setSerializedUnits(restoredUnits);
@@ -247,9 +258,26 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
     if (!loaded) return;
     window.localStorage.setItem(
       "polaris-flow-1",
-      JSON.stringify({ bundle, requests, serializedUnits, bulkStocks, events }),
+      JSON.stringify({
+        resourceModels,
+        acquisitions,
+        bundle,
+        requests,
+        serializedUnits,
+        bulkStocks,
+        events,
+      }),
     );
-  }, [bundle, requests, serializedUnits, bulkStocks, events, loaded]);
+  }, [
+    resourceModels,
+    acquisitions,
+    bundle,
+    requests,
+    serializedUnits,
+    bulkStocks,
+    events,
+    loaded,
+  ]);
 
   function addToBundle(resource: ResourceModel, quantity: number) {
     const safeQuantity = Math.max(1, Math.floor(quantity));
@@ -411,7 +439,7 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
     type: ResourceEventType,
     description?: string,
   ): ResourceEvent | null {
-    const resource = resources.find(
+    const resource = resourceModels.find(
       (entry) => entry.id === unit.resourceModelId,
     );
     if (!resource) return null;
@@ -488,9 +516,125 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
     return true;
   }
 
+  function registerAcquisition(
+    form: AcquisitionFormState,
+  ): Acquisition | null {
+    const existingModel =
+      form.modelMode === "existing"
+        ? resourceModels.find((model) => model.id === form.resourceModelId)
+        : undefined;
+    const newModelName = form.newModel?.name.trim();
+    if (
+      !form.supplier.trim() ||
+      !form.acquisitionDate ||
+      !form.defaultLocation.trim() ||
+      !Number.isInteger(form.quantity) ||
+      form.quantity < 1 ||
+      (form.modelMode === "existing" && !existingModel) ||
+      (form.modelMode === "new" &&
+        (!form.newModel || !newModelName || !form.newModel.trackingType))
+    ) {
+      return null;
+    }
+
+    if (form.modelMode === "new" && !form.newModel) return null;
+    const trackingType =
+      existingModel?.trackingType ?? form.newModel?.trackingType;
+    if (!trackingType) return null;
+    const rowsValid =
+      trackingType === "serialized"
+        ? form.serializedRows.length === form.quantity &&
+          form.serializedRows.every((row) => row.serialNumber.trim())
+        : form.bulkKitRows.length === form.quantity &&
+          form.bulkKitRows.every(
+            (row) =>
+              Number.isInteger(row.numberOfPieces) && row.numberOfPieces > 0,
+          );
+    if (!rowsValid) return null;
+
+    const totalPiecesAdded =
+      trackingType === "bulk"
+        ? form.bulkKitRows.reduce(
+            (total, row) => total + row.numberOfPieces,
+            0,
+          )
+        : undefined;
+    const newModel = form.newModel;
+    const model: ResourceModel = existingModel ?? {
+      id: `resource-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: newModelName ?? "",
+      description: newModel?.description?.trim() ?? "",
+      image: newModel?.image?.trim() || undefined,
+      trackingType,
+      lowQuantityThreshold: newModel?.lowQuantityThreshold,
+      availableCount:
+        trackingType === "serialized" ? form.quantity : (totalPiecesAdded ?? 0),
+    };
+    const acquisition: Acquisition = {
+      id: `ACQ-${new Date().getFullYear()}-${Date.now()}`,
+      resourceModelId: model.id,
+      resourceModelName: model.name,
+      trackingType,
+      supplier: form.supplier.trim(),
+      acquisitionDate: form.acquisitionDate,
+      defaultLocation: form.defaultLocation.trim(),
+      quantity: form.quantity,
+      totalPiecesAdded,
+      createdAt: new Date().toISOString(),
+    };
+
+    if (form.modelMode === "new") {
+      setResourceModels((current) => [...current, model]);
+    } else {
+      const availableAdded =
+        trackingType === "serialized" ? form.quantity : (totalPiecesAdded ?? 0);
+      setResourceModels((current) =>
+        current.map((entry) =>
+          entry.id === model.id
+            ? {
+                ...entry,
+                availableCount: entry.availableCount + availableAdded,
+              }
+            : entry,
+        ),
+      );
+    }
+
+    if (trackingType === "serialized") {
+      setSerializedUnits((current) => [
+        ...current,
+        ...form.serializedRows.map((row, index) => ({
+          id: `${acquisition.id}-unit-${index + 1}`,
+          resourceModelId: model.id,
+          serialNumber: row.serialNumber.trim(),
+          location: row.location?.trim() || form.defaultLocation.trim(),
+          state: "in_service" as const,
+          isAssigned: false,
+        })),
+      ]);
+    } else {
+      setBulkStocks((current) => [
+        ...current,
+        ...form.bulkKitRows.map((row, index) => ({
+          id: `${acquisition.id}-kit-${index + 1}`,
+          resourceModelId: model.id,
+          location: form.defaultLocation.trim(),
+          quantity: row.numberOfPieces,
+          serialNumber: row.serialNumber?.trim() || undefined,
+          lowQuantityThreshold: model.lowQuantityThreshold,
+        })),
+      ]);
+    }
+
+    setAcquisitions((current) => [acquisition, ...current]);
+    return acquisition;
+  }
+
   return (
     <StoreContext.Provider
       value={{
+        resourceModels,
+        acquisitions,
         bundle,
         requests,
         serializedUnits,
@@ -504,6 +648,7 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
         saveDecisions,
         processUnitReturn,
         logUnitEvent,
+        registerAcquisition,
       }}
     >
       {children}
