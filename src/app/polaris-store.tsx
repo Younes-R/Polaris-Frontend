@@ -14,6 +14,8 @@ import type {
   AssignmentRequestItem,
   BulkStock,
   DraftBundleItem,
+  InitialStockInput,
+  NewResourceModelInput,
   ResourceModel,
   ResourceEvent,
   ResourceEventType,
@@ -179,6 +181,10 @@ type PolarisStore = {
     event: { type: ResourceEventType; description?: string },
   ) => boolean;
   registerAcquisition: (form: AcquisitionFormState) => Acquisition | null;
+  registerResourceModel: (
+    form: NewResourceModelInput,
+    initialStock?: InitialStockInput,
+  ) => ResourceModel | null;
 };
 
 const StoreContext = createContext<PolarisStore | null>(null);
@@ -630,6 +636,93 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
     return acquisition;
   }
 
+  function registerResourceModel(
+    form: NewResourceModelInput,
+    initialStock?: InitialStockInput,
+  ): ResourceModel | null {
+    const name = form.name.trim();
+    const threshold = form.lowQuantityThreshold;
+    if (
+      !name ||
+      (threshold !== undefined &&
+        (!Number.isInteger(threshold) || threshold < 0))
+    ) {
+      return null;
+    }
+
+    if (
+      initialStock &&
+      (!initialStock.defaultLocation.trim() ||
+        !Number.isInteger(initialStock.quantity) ||
+        initialStock.quantity < 1)
+    ) {
+      return null;
+    }
+
+    if (initialStock) {
+      const rowsValid =
+        form.trackingType === "serialized"
+          ? initialStock.serializedRows.length === initialStock.quantity &&
+            initialStock.serializedRows.every((row) => row.serialNumber.trim())
+          : initialStock.bulkKitRows.length === initialStock.quantity &&
+            initialStock.bulkKitRows.every(
+              (row) =>
+                Number.isInteger(row.numberOfPieces) &&
+                row.numberOfPieces > 0,
+            );
+      if (!rowsValid) return null;
+    }
+
+    const totalPieces =
+      initialStock && form.trackingType === "bulk"
+        ? initialStock.bulkKitRows.reduce(
+            (total, row) => total + row.numberOfPieces,
+            0,
+          )
+        : 0;
+    const model: ResourceModel = {
+      id: `resource-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name,
+      description: form.description?.trim() ?? "",
+      image: form.image?.trim() || undefined,
+      trackingType: form.trackingType,
+      lowQuantityThreshold: threshold,
+      availableCount:
+        form.trackingType === "serialized"
+          ? (initialStock?.quantity ?? 0)
+          : totalPieces,
+    };
+
+    setResourceModels((current) => [...current, model]);
+    if (initialStock && form.trackingType === "serialized") {
+      setSerializedUnits((current) => [
+        ...current,
+        ...initialStock.serializedRows.map((row, index) => ({
+          id: `${model.id}-unit-${index + 1}`,
+          resourceModelId: model.id,
+          serialNumber: row.serialNumber.trim(),
+          location: row.location?.trim() || initialStock.defaultLocation.trim(),
+          state: "in_service" as const,
+          isAssigned: false,
+        })),
+      ]);
+    } else if (initialStock && form.trackingType === "bulk") {
+      setBulkStocks((current) => [
+        ...current,
+        ...initialStock.bulkKitRows.map((row, index) => ({
+          id: `${model.id}-kit-${index + 1}`,
+          resourceModelId: model.id,
+          location: initialStock.defaultLocation.trim(),
+          quantity: row.numberOfPieces,
+          lowQuantityThreshold: threshold,
+          serialNumber: row.serialNumber?.trim() || undefined,
+        })),
+      ]);
+    }
+
+    return model;
+  }
+
   return (
     <StoreContext.Provider
       value={{
@@ -649,6 +742,7 @@ export function PolarisStoreProvider({ children }: { children: ReactNode }) {
         processUnitReturn,
         logUnitEvent,
         registerAcquisition,
+        registerResourceModel,
       }}
     >
       {children}

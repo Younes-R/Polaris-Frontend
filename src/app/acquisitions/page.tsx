@@ -2,16 +2,17 @@
 
 import { useState, type FormEvent } from "react";
 import { usePolarisStore } from "../polaris-store";
+import { StockItemsBatchInput } from "../stock-items-batch-input";
 import type {
   AcquisitionFormState,
   BulkKitRowInput,
   NewResourceModelInput,
-  SerializedAcquisitionRowInput,
+  SerializedStockRowInput,
 } from "../polaris-types";
 
 type ModelMode = AcquisitionFormState["modelMode"];
 
-const emptySerializedRow = (): SerializedAcquisitionRowInput => ({
+const emptySerializedRow = (): SerializedStockRowInput => ({
   serialNumber: "",
   location: "",
 });
@@ -45,7 +46,7 @@ export default function AcquisitionsPage() {
   const [defaultLocation, setDefaultLocation] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [serializedRows, setSerializedRows] = useState<
-    SerializedAcquisitionRowInput[]
+    SerializedStockRowInput[]
   >([emptySerializedRow()]);
   const [bulkKitRows, setBulkKitRows] = useState<BulkKitRowInput[]>([
     emptyBulkRow(),
@@ -60,17 +61,6 @@ export default function AcquisitionsPage() {
     modelMode === "existing"
       ? existingModel?.trackingType
       : newModel.trackingType;
-  const duplicateSerials = getDuplicateSerials(
-    trackingType === "serialized"
-      ? serializedRows.map((row) => row.serialNumber)
-      : bulkKitRows.map((row) => row.serialNumber ?? ""),
-    trackingType === "serialized"
-      ? serializedUnits.map((unit) => unit.serialNumber)
-      : bulkStocks.flatMap((stock) =>
-          stock.serialNumber ? [stock.serialNumber] : [],
-        ),
-  );
-
   function resetForm() {
     setStep(1);
     setModelMode("existing");
@@ -115,7 +105,6 @@ export default function AcquisitionsPage() {
       ),
     );
   }
-
   function goToStepTwo() {
     setError("");
     setStep(2);
@@ -546,132 +535,34 @@ export default function AcquisitionsPage() {
                   </label>
 
                   {trackingType === "serialized" && (
-                    <div className="acquisition-row-section">
-                      <h3>Serialized units</h3>
-                      <p>
-                        Add a serial number for each unit. Leave location blank
-                        to use the default location.
-                      </p>
-                      {serializedRows.map((row, index) => (
-                        <div className="acquisition-row" key={index}>
-                          <span className="row-number">{index + 1}</span>
-                          <label className="acquisition-field">
-                            Serial number <span aria-hidden="true">*</span>
-                            <input
-                              required
-                              value={row.serialNumber}
-                              onChange={(event) =>
-                                setSerializedRows((current) =>
-                                  current.map((entry, rowIndex) =>
-                                    rowIndex === index
-                                      ? {
-                                          ...entry,
-                                          serialNumber: event.target.value,
-                                        }
-                                      : entry,
-                                  ),
-                                )
-                              }
-                              placeholder="e.g. SN-OSC-001"
-                            />
-                          </label>
-                          <label className="acquisition-field">
-                            Location override
-                            <input
-                              value={row.location ?? ""}
-                              onChange={(event) =>
-                                setSerializedRows((current) =>
-                                  current.map((entry, rowIndex) =>
-                                    rowIndex === index
-                                      ? {
-                                          ...entry,
-                                          location: event.target.value,
-                                        }
-                                      : entry,
-                                  ),
-                                )
-                              }
-                              placeholder={defaultLocation || "Default location"}
-                            />
-                          </label>
-                        </div>
-                      ))}
-                    </div>
+                    <StockItemsBatchInput
+                      trackingType="serialized"
+                      serializedRows={serializedRows}
+                      bulkKitRows={bulkKitRows}
+                      defaultLocation={defaultLocation}
+                      existingSerials={serializedUnits.map(
+                        (unit) => unit.serialNumber,
+                      )}
+                      onSerializedRowsChange={setSerializedRows}
+                      onBulkKitRowsChange={setBulkKitRows}
+                    />
                   )}
 
                   {trackingType === "bulk" && (
-                    <div className="acquisition-row-section">
-                      <h3>Bulk kits / boxes</h3>
-                      <p>
-                        Each row is one kit or box; pieces are counted
-                        individually.
-                      </p>
-                      {bulkKitRows.map((row, index) => (
-                        <div className="acquisition-row bulk-acquisition-row" key={index}>
-                          <span className="row-number">{index + 1}</span>
-                          <label className="acquisition-field">
-                            Pieces in kit <span aria-hidden="true">*</span>
-                            <input
-                              required
-                              type="number"
-                              min="1"
-                              step="1"
-                              value={row.numberOfPieces}
-                              onChange={(event) =>
-                                setBulkKitRows((current) =>
-                                  current.map((entry, rowIndex) =>
-                                    rowIndex === index
-                                      ? {
-                                          ...entry,
-                                          numberOfPieces: Number(
-                                            event.target.value,
-                                          ),
-                                        }
-                                      : entry,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                          <label className="acquisition-field">
-                            Serial tag (optional)
-                            <input
-                              value={row.serialNumber ?? ""}
-                              onChange={(event) =>
-                                setBulkKitRows((current) =>
-                                  current.map((entry, rowIndex) =>
-                                    rowIndex === index
-                                      ? {
-                                          ...entry,
-                                          serialNumber: event.target.value,
-                                        }
-                                      : entry,
-                                  ),
-                                )
-                              }
-                              placeholder="Optional tag"
-                            />
-                          </label>
-                        </div>
-                      ))}
-                      <p className="bulk-piece-total">
-                        Total pieces to add:{" "}
-                        {bulkKitRows.reduce(
-                          (total, row) => total + (row.numberOfPieces || 0),
-                          0,
-                        )}
-                      </p>
-                    </div>
+                    <StockItemsBatchInput
+                      trackingType="bulk"
+                      serializedRows={serializedRows}
+                      bulkKitRows={bulkKitRows}
+                      defaultLocation={defaultLocation}
+                      existingSerials={bulkStocks.flatMap((stock) =>
+                        stock.serialNumber ? [stock.serialNumber] : [],
+                      )}
+                      onSerializedRowsChange={setSerializedRows}
+                      onBulkKitRowsChange={setBulkKitRows}
+                    />
                   )}
                 </div>
 
-                {duplicateSerials.length > 0 && (
-                  <p className="duplicate-warning" role="status">
-                    Duplicate serial tag{duplicateSerials.length === 1 ? "" : "s"}{" "}
-                    found: {duplicateSerials.join(", ")}. You can still save,
-                    but please verify the tags.
-                  </p>
-                )}
                 {error && <p className="form-error">{error}</p>}
                 <div className="acquisition-form-actions">
                   <button
@@ -695,18 +586,4 @@ export default function AcquisitionsPage() {
       )}
     </div>
   );
-}
-
-function getDuplicateSerials(current: string[], existing: string[]) {
-  const seen = new Set(existing.map((serial) => serial.trim().toLowerCase()));
-  const duplicates = new Set<string>();
-
-  for (const serial of current) {
-    const normalized = serial.trim().toLowerCase();
-    if (!normalized) continue;
-    if (seen.has(normalized)) duplicates.add(serial.trim());
-    seen.add(normalized);
-  }
-
-  return [...duplicates];
 }

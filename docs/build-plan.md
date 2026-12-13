@@ -197,6 +197,24 @@ you can check `docs/Polaris-Relational Model v2.drawio.xml` for the full relatio
 
 - **Bulk / Paste Serial Helper:** Allow pasting comma- or newline-separated serial numbers to auto-populate serialized rows instead of typing each one manually.
 
+### Supplementary Flow (Flow 5?): Add New Resource & Initial On-Hand Stock (`/inventory`)
+
+**Goal:** Allow lab staff to register a new `ResourceModel` directly from `/inventory`, with an optional step to onboard existing physical stock already in the lab without creating a fake `Acquisition` record.
+
+**UI & Shared Component Note:**
+
+- Add a primary **Add New Resource** button in the `/inventory` page header.
+- Reuse a shared batch-row input component (`StockItemsBatchInput`) across both `/inventory` (initial stock onboarding) and `/acquisitions` (new purchases) so `serialized` unit rows and `bulk` kit/box rows behave identically.
+
+**Step-by-Step User Flow:**
+
+1. Staff clicks **Add New Resource** on `/inventory` to open a 2-step modal/drawer.
+2. **Step 1 — Resource Model Details:** Fill out `name`, `description`, `image` (optional), `trackingType` (`serialized` | `bulk`), and `lowQuantityThreshold` (optional).
+3. **Step 2 — Initial On-Hand Stock (Optional):**
+   - Toggle **"Add existing on-hand stock now?"** (defaults to off / `0` initial stock).
+   - When enabled, staff enters `defaultLocation` and `quantity`, auto-generating rows via the shared `serialized` (`serialNumber`, optional `location`) or `bulk` kit/box (`serialNumber?`, `numberOfPieces`) row inputs.
+4. **Save:** Creates the `ResourceModel` and (if initial stock was provided) creates the corresponding `SerializedStock` or `BulkStock` records directly—without creating an `Acquisition` entry.
+
 ---
 
 ## 5. Progress & Change Log
@@ -207,6 +225,7 @@ you can check `docs/Polaris-Relational Model v2.drawio.xml` for the full relatio
 - [x] Built Flow 2 (`/requests` and `/inventory`) with request queue filtering, per-line approve/refuse decisions, serialized unit selection, bulk quantity fulfillment, stock updates, read-only finalized requests, and cross-route persistence.
 - [x] Built Flow 3 (`/inventory` active loans/returns and event history) with working-order returns, return-time events, standalone equipment events, persisted unit state, and request views reflecting returned units.
 - [x] Built Flow 4 (`/acquisitions` and `/inventory`) with a three-step acquisition form for existing/new models, serial-unit and bulk-kit rows, duplicate-tag warnings, and persisted inventory restocking.
+- [x] Built the Supplementary Flow (`/inventory` new-resource onboarding) with optional initial stock creation and a shared batch-row input for acquisitions and existing on-hand stock.
 
 ### In Progress
 
@@ -235,3 +254,10 @@ After testing the UI, I noticed some bugs:
     fix: the partially approved case should also include when we assign a less than requested number from a resource in a bundle
 3.  [FIXED] issue: in `my-requests`, a partially approved requests has a state of "partially approved" in the header of its card, but the individual items that are partially approved show a state of "approved", instead of "partially approved"
     fix: do not show the state of individual items at all. showing that the entire request bundle is partially approved is enough
+
+## Supplementary Flow
+
+I found a bug in the UI:
+
+1. [FIXED] issue: the multi-step modal on `/inventory` does not work: I can only do step 1, and when I click on 'continue', the modal does not move to step 2, it instead directly creates the new resourceModel (so without adding any physical stock)
+   fix: removed form submission from the step transition and guarded resource creation so it can only run on step 2.

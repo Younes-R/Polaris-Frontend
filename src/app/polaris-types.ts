@@ -88,7 +88,7 @@ export type NewResourceModelInput = {
   lowQuantityThreshold?: number;
 };
 
-export type SerializedAcquisitionRowInput = {
+export type SerializedStockRowInput = {
   serialNumber: string;
   location?: string;
 };
@@ -106,7 +106,14 @@ export type AcquisitionFormState = {
   acquisitionDate: string;
   defaultLocation: string;
   quantity: number;
-  serializedRows: SerializedAcquisitionRowInput[];
+  serializedRows: SerializedStockRowInput[];
+  bulkKitRows: BulkKitRowInput[];
+};
+
+export type InitialStockInput = {
+  defaultLocation: string;
+  quantity: number;
+  serializedRows: SerializedStockRowInput[];
   bulkKitRows: BulkKitRowInput[];
 };
 
