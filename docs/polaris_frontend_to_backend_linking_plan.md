@@ -109,10 +109,10 @@ src/
 
 ### Stop & Verify — Phase 2
 
-- [ ] Approving a serialized item marks those specific `SerialiazedStock` units as assigned on `/inventory`.
-- [ ] Approving a bulk item decrements `BulkStock.quantity` and updates low-stock badges on `/inventory`.
-- [ ] Partial approval (refusing one item or short-fulfilling quantity) sets bundle status to `PARTIALLY_APPROVED`.
-- [ ] Finalized (`APPROVED`, `REFUSED`) and `CANCELED` requests render read-only.
+- [x] Approving a serialized item marks those specific `SerialiazedStock` units as assigned on `/inventory`.
+- [x] Approving a bulk item decrements `BulkStock.quantity` and updates low-stock badges on `/inventory`.
+- [x] Partial approval (refusing one item or short-fulfilling quantity) sets bundle status to `PARTIALLY_APPROVED`.
+- [x] Finalized (`APPROVED`, `REFUSED`) and `CANCELED` requests render read-only.
 
 ---
 
@@ -134,9 +134,9 @@ src/
 
 ### Stop & Verify — Phase 3
 
-- [ ] Returning a working `SERIALIZED` unit clears `isAssigned` and sets `state = IN_SERVICE`.
-- [ ] Returning a damaged unit clears `isAssigned` and keeps it out of fulfillment (`OUT_OF_SERVICE` or `IN_MAINTENANCE`).
-- [ ] Partial `BULK` return increments `BulkStock.quantity` without closing the unit until `fullyReturned === true`.
+- [x] Returning a working `SERIALIZED` unit clears `isAssigned` and sets `state = IN_SERVICE`.
+- [x] Returning a damaged unit clears `isAssigned` and keeps it out of fulfillment (`OUT_OF_SERVICE` or `IN_MAINTENANCE`).
+- [x] Partial `BULK` return increments `BulkStock.quantity` without closing the unit until `fullyReturned === true`.
 - [ ] Logging an event with `useResourceEventDraft` sends `Idempotency-Key` and handles `replayed: true` without duplicating UI rows.
 
 ---

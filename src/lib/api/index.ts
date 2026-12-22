@@ -1,5 +1,7 @@
 import { createHttpClient } from "./http";
 import { createAssignmentsClient } from "./assignments.client";
+import { createFlow3Client } from "./flow3.client";
+import { createItemsClient } from "./items.client";
 import { createResourcesClient } from "./resources.client";
 
 export { ApiError, createHttpClient } from "./http";
@@ -10,6 +12,10 @@ export type {
 } from "./http";
 export { createAssignmentsClient } from "./assignments.client";
 export type { AssignmentRequestQuery, AssignmentsClient } from "./assignments.client";
+export { createFlow3Client } from "./flow3.client";
+export type { Flow3Client } from "./flow3.client";
+export { createItemsClient } from "./items.client";
+export type { ItemsClient } from "./items.client";
 export { createResourcesClient } from "./resources.client";
 export type { ResourcesClient } from "./resources.client";
 export * from "./types";
@@ -22,4 +28,6 @@ export const apiClient = {
   request,
   resources: createResourcesClient(request),
   assignments: createAssignmentsClient(request),
+  flow3: createFlow3Client(request),
+  items: createItemsClient(request),
 };

@@ -116,6 +116,14 @@ export type ReturnAssignmentUnitDto = {
   state?: SerializedStockState;
 };
 
+export type ReturnSerializedUnitDto = {
+  state?: SerializedStockState;
+};
+
+export type ReturnBulkUnitDto = {
+  quantityToReturn: number;
+};
+
 export type AssignmentUnit = {
   unitId: number;
   assignmentReqItemId: number;
@@ -124,6 +132,8 @@ export type AssignmentUnit = {
   allocatedQuantity: number;
   returnedQuantity: number;
   returnedByDate: string | null;
+  serialiazedStock?: SerialiazedStock | null;
+  bulkStock?: BulkStock | null;
 };
 
 export type ResourceEvent = {
@@ -187,14 +197,26 @@ export type ResourceModelResponse = {
   createdAt?: string;
 };
 
-export type ResourceWithStockResponse = ResourceModelResponse & {
-  stock: {
-    availableUnits?: number;
-    totalUnits?: number;
-    totalQuantity?: number;
-    isLowStock: boolean;
-  };
-};
+export type ResourceWithStockResponse =
+  | (ResourceModelResponse & {
+      trackingType: "SERIALIZED";
+      stock: {
+        totalUnits: number;
+        availableUnits: number;
+        assignedUnits: number;
+        outOfServiceUnits: number;
+        inMaintenanceUnits: number;
+        isLowStock: boolean;
+      };
+    })
+  | (ResourceModelResponse & {
+      trackingType: "BULK";
+      stock: {
+        totalQuantity: number;
+        totalBins: number;
+        isLowStock: boolean;
+      };
+    });
 
 export type AssignmentRequestItemResponse = {
   AssignmentRequestItemId: number;
@@ -202,7 +224,22 @@ export type AssignmentRequestItemResponse = {
   resourceAssignmentRequestId: number;
   requestedQuantity: number;
   status: "PENDING" | "APPROVED" | "REFUSED";
-  resourceModel?: ResourceModelResponse;
+  assignmentUnits?: AssignmentUnit[];
+  resourceModel?: Pick<
+    ResourceModelResponse,
+    "resourceModelId" | "name" | "trackingType"
+  >;
+};
+
+export type AssignmentRequestItemWithUnitsResponse = Omit<
+  AssignmentRequestItemResponse,
+  "assignmentUnits" | "resourceModel"
+> & {
+  assignmentUnits: AssignmentUnit[];
+  resourceModel: Pick<
+    ResourceModelResponse,
+    "resourceModelId" | "name" | "trackingType"
+  >;
 };
 
 export type AssignmentRequestResponse = {
@@ -218,6 +255,32 @@ export type AssignmentRequestResponse = {
   assignmentRequestItems: AssignmentRequestItemResponse[];
 };
 
+export type AssignmentRequestWithUnitsResponse = Omit<
+  AssignmentRequestResponse,
+  "assignmentRequestItems"
+> & {
+  assignmentRequestItems: AssignmentRequestItemWithUnitsResponse[];
+};
+
+export type AssignmentRequestDetailResponse = Omit<
+  AssignmentRequestResponse,
+  "assignmentRequestItems"
+> & {
+  assignmentRequestItems: (Omit<
+    AssignmentRequestItemResponse,
+    "resourceModel"
+  > & { resourceModel: ResourceModelResponse })[];
+};
+
+export type AssignmentRequestDetailWithUnitsResponse = Omit<
+  AssignmentRequestDetailResponse,
+  "assignmentRequestItems"
+> & {
+  assignmentRequestItems: (AssignmentRequestDetailResponse["assignmentRequestItems"][number] & {
+    assignmentUnits: AssignmentUnit[];
+  })[];
+};
+
 export type SerialiazedStock = {
   serialiazedStockId: number;
   serialNumber: string;
@@ -225,6 +288,7 @@ export type SerialiazedStock = {
   state: SerializedStockState;
   isAssigned: boolean;
   resourceModelId: number;
+  createdAt?: string;
 };
 
 export type BulkStock = {
@@ -233,4 +297,7 @@ export type BulkStock = {
   location: string;
   quantity: number;
   resourceModelId: number;
+  createdAt?: string;
 };
+
+export type ItemsResponse = [SerialiazedStock[], BulkStock[]];

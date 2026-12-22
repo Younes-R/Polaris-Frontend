@@ -1,8 +1,12 @@
 import type { ApiRequest } from "./http";
 import type {
+  AssignmentRequestDetailResponse,
+  AssignmentRequestDetailWithUnitsResponse,
   AssignmentRequestResponse,
+  AssignmentRequestWithUnitsResponse,
   AssignmentRequestStatus,
   CreateAssignmentDto,
+  ReviewAssignmentRequestDto,
 } from "./types";
 
 export type AssignmentRequestQuery = {
@@ -33,10 +37,27 @@ export function createAssignmentsClient(request: ApiRequest) {
         ? `/assignment-requests?${queryString}`
         : "/assignment-requests";
 
-      return request<AssignmentRequestResponse[]>(path, {
+      return request<AssignmentRequestWithUnitsResponse[]>(path, {
         method: "GET",
         signal,
       });
+    },
+
+    get(requestId: number, signal?: AbortSignal) {
+      return request<AssignmentRequestDetailWithUnitsResponse>(
+        `/assignment-requests/${requestId}`,
+        { method: "GET", signal },
+      );
+    },
+
+    review(requestId: number, body: ReviewAssignmentRequestDto) {
+      return request<AssignmentRequestDetailResponse>(
+        `/assignment-requests/${requestId}/review`,
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        },
+      );
     },
 
     delete(requestId: number) {
@@ -45,7 +66,6 @@ export function createAssignmentsClient(request: ApiRequest) {
         { method: "DELETE" },
       );
     },
-
   };
 }
 

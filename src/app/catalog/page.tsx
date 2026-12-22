@@ -385,9 +385,9 @@ function mapCatalogResource(resource: ResourceWithStockResponse): ResourceModel 
   const trackingType =
     resource.trackingType === "SERIALIZED" ? "serialized" : "bulk";
   const availableCount =
-    trackingType === "serialized"
-      ? (resource.stock.availableUnits ?? 0)
-      : (resource.stock.totalQuantity ?? 0);
+    resource.trackingType === "SERIALIZED"
+      ? resource.stock.availableUnits
+      : resource.stock.totalQuantity;
 
   return {
     id: String(resource.resourceModelId),

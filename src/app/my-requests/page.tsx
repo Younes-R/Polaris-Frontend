@@ -62,6 +62,11 @@ export default function MyRequestsPage() {
   }, []);
 
   async function handleDelete(request: AssignmentRequest) {
+    if (request.status !== "pending") {
+      setActionError("Only pending requests can be deleted.");
+      return;
+    }
+
     const requestId = Number(request.id);
     if (!Number.isInteger(requestId) || requestId < 1) {
       setActionError("This request has an invalid identifier and cannot be deleted.");
@@ -148,7 +153,7 @@ export default function MyRequestsPage() {
                   {request.status.replace("_", " ")}
                 </span>
               </div>
-              {request.status !== "approved" && (
+              {request.status === "pending" && (
                 <button
                   className="text-button"
                   type="button"
