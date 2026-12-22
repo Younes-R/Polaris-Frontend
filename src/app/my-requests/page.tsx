@@ -1,10 +1,95 @@
 "use client";
 
 import Link from "next/link";
-import { usePolarisStore } from "../polaris-store";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ApiError,
+  apiClient,
+  type AssignmentRequestResponse,
+  type AssignmentRequestStatus,
+} from "@/lib/api";
+import type { AssignmentRequest } from "../polaris-types";
 
 export default function MyRequestsPage() {
-  const { requests, serializedUnits } = usePolarisStore();
+  const [requests, setRequests] = useState<AssignmentRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [requestError, setRequestError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [deletingRequestId, setDeletingRequestId] = useState<string | null>(
+    null,
+  );
+
+  const reloadRequests = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const result = await apiClient.assignments.list({ userId: 1 }, signal);
+      if (signal?.aborted) return;
+      setRequests(result.map(mapAssignmentRequest));
+      setRequestError("");
+    } catch (error) {
+      if (signal?.aborted) return;
+      setRequestError(
+        error instanceof Error
+          ? error.message
+          : "Your requests could not be loaded.",
+      );
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiClient.assignments
+      .list({ userId: 1 }, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setRequests(result.map(mapAssignmentRequest));
+        setRequestError("");
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setRequestError(
+          error instanceof Error
+            ? error.message
+            : "Your requests could not be loaded.",
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  async function handleDelete(request: AssignmentRequest) {
+    const requestId = Number(request.id);
+    if (!Number.isInteger(requestId) || requestId < 1) {
+      setActionError("This request has an invalid identifier and cannot be deleted.");
+      return;
+    }
+
+    setDeletingRequestId(request.id);
+    setActionError("");
+    try {
+      await apiClient.assignments.delete(requestId);
+      setRequests((current) =>
+        current.filter((entry) => entry.id !== request.id),
+      );
+    } catch (error) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : "The request could not be deleted.",
+      );
+      if (error instanceof ApiError && error.isConflict) {
+        setRefreshing(true);
+        await reloadRequests();
+        setRefreshing(false);
+      }
+    } finally {
+      setDeletingRequestId(null);
+    }
+  }
 
   return (
     <div className="requests-page">
@@ -18,7 +103,31 @@ export default function MyRequestsPage() {
         </Link>
       </div>
 
-      {requests.length === 0 ? (
+      {(requestError || actionError) && (
+        <p className="form-error" role="alert">
+          {actionError || requestError}
+        </p>
+      )}
+
+      {refreshing && <p role="status">Refreshing requests…</p>}
+
+      {loading ? (
+        <p role="status">Loading your requests…</p>
+      ) : requests.length === 0 && requestError ? (
+        <div className="empty-state">
+          <h2>Requests could not be loaded</h2>
+          <button
+            className="button secondary"
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              void reloadRequests();
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      ) : requests.length === 0 && !requestError ? (
         <div className="empty-state">
           <h2>No requests yet</h2>
           <p>Build a bundle in the catalog to submit your first request.</p>
@@ -39,6 +148,18 @@ export default function MyRequestsPage() {
                   {request.status.replace("_", " ")}
                 </span>
               </div>
+              {request.status !== "approved" && (
+                <button
+                  className="text-button"
+                  type="button"
+                  disabled={deletingRequestId === request.id}
+                  onClick={() => void handleDelete(request)}
+                >
+                  {deletingRequestId === request.id
+                    ? "Deleting…"
+                    : "Delete request"}
+                </button>
+              )}
               <div className="request-meta">
                 {request.location && <span>Location: {request.location}</span>}
                 {request.neededByDate && (
@@ -73,41 +194,6 @@ export default function MyRequestsPage() {
                         {item.requestedQuantity === 1 ? "unit" : "units"}
                       </span>
                     </div>
-                    {item.itemStatus === "approved" &&
-                      item.trackingType === "serialized" &&
-                      item.assignedUnitIds &&
-                      item.assignedUnitIds.length > 0 && (
-                        <div className="fulfillment-detail">
-                          {item.assignedUnitIds
-                            .map((id) => {
-                              const unit = serializedUnits.find(
-                                (entry) => entry.id === id,
-                              );
-                              return (
-                                <span key={id}>
-                                  {unit?.isAssigned
-                                    ? "Currently loaned"
-                                    : unit
-                                      ? "Returned to lab"
-                                      : "Unit status unavailable"}
-                                  : {unit?.serialNumber ?? id}
-                                </span>
-                              );
-                            })}
-                        </div>
-                      )}
-                    {item.itemStatus === "approved" &&
-                      item.trackingType === "bulk" &&
-                      item.approvedQuantity !== undefined && (
-                        <div className="fulfillment-detail">
-                          Approved quantity: {item.approvedQuantity} pieces
-                        </div>
-                      )}
-                    {item.itemStatus === "refused" && item.refusalReason && (
-                      <div className="fulfillment-detail">
-                        Reason: {item.refusalReason}
-                      </div>
-                    )}
                   </div>
                 ))}
               </div>
@@ -117,4 +203,63 @@ export default function MyRequestsPage() {
       )}
     </div>
   );
+}
+
+function mapAssignmentRequest(
+  request: AssignmentRequestResponse,
+): AssignmentRequest {
+  return {
+    id: String(request.ResourceAssignmentRequestId),
+    userId: String(request.userId),
+    status: mapRequestStatus(request.status),
+    purpose: request.purpose,
+    location: request.location,
+    neededByDate: request.neededByDate,
+    returnDate: request.returnDate,
+    createdAt: request.createdAt,
+    reviewedByUserId:
+      request.reviewedByUserId === null
+        ? undefined
+        : String(request.reviewedByUserId),
+    items: request.assignmentRequestItems.map((item) => ({
+      id: String(item.AssignmentRequestItemId),
+      resourceModelId: String(item.resourceModelId),
+      resourceModelName:
+        item.resourceModel?.name ?? `Resource ${item.resourceModelId}`,
+      trackingType:
+        item.resourceModel?.trackingType === "BULK" ? "bulk" : "serialized",
+      requestedQuantity: item.requestedQuantity,
+      itemStatus: mapItemStatus(item.status),
+    })),
+  };
+}
+
+function mapItemStatus(
+  status: AssignmentRequestResponse["assignmentRequestItems"][number]["status"],
+): AssignmentRequest["items"][number]["itemStatus"] {
+  switch (status) {
+    case "APPROVED":
+      return "approved";
+    case "REFUSED":
+      return "refused";
+    default:
+      return "pending";
+  }
+}
+
+function mapRequestStatus(
+  status: AssignmentRequestStatus,
+): AssignmentRequest["status"] {
+  switch (status) {
+    case "PARTIALLY_APPROVED":
+      return "partially_approved";
+    case "APPROVED":
+      return "approved";
+    case "REFUSED":
+      return "refused";
+    case "CANCELED":
+      return "cancelled";
+    default:
+      return "pending";
+  }
 }
