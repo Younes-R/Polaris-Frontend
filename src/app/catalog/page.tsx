@@ -1,7 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
+import { apiClient, type ResourceWithStockResponse } from "@/lib/api";
 import { usePolarisStore } from "../polaris-store";
 import type { ResourceModel } from "../polaris-types";
 
@@ -10,27 +17,53 @@ export default function CatalogPage() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "serialized" | "bulk">("all");
   const [quantities, setQuantities] = useState<Record<string, number>>({});
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetOverride, setSheetOverride] = useState<boolean | null>(null);
+  const bundleHashOpen = useSyncExternalStore(
+    subscribeToHashChange,
+    isBundleHash,
+    () => false,
+  );
   const [purpose, setPurpose] = useState("");
   const [location, setLocation] = useState("");
   const [neededByDate, setNeededByDate] = useState("");
   const [returnDate, setReturnDate] = useState("");
   const [error, setError] = useState("");
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [catalogResources, setCatalogResources] = useState<ResourceModel[]>([]);
   const {
     bundle,
-    resourceModels,
     addToBundle,
     updateBundleQuantity,
     removeFromBundle,
     clearBundle,
-    submitRequest,
   } = usePolarisStore();
+  const sheetOpen = sheetOverride ?? bundleHashOpen;
 
   useEffect(() => {
-    if (window.location.hash === "#bundle") setSheetOpen(true);
+    const controller = new AbortController();
+    apiClient.resources
+      .listWithStock(controller.signal)
+      .then((resources) =>
+        setCatalogResources(resources.map(mapCatalogResource)),
+      )
+      .catch((requestError: unknown) => {
+        if (controller.signal.aborted) return;
+        setCatalogError(
+          requestError instanceof Error
+            ? requestError.message
+            : "The catalog could not be loaded.",
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCatalogLoading(false);
+      });
+
+    return () => controller.abort();
   }, []);
 
-  const filtered = resourceModels.filter((resource) => {
+  const filtered = catalogResources.filter((resource) => {
     const matchesSearch =
       resource.name.toLowerCase().includes(search.toLowerCase()) ||
       resource.description.toLowerCase().includes(search.toLowerCase());
@@ -38,25 +71,75 @@ export default function CatalogPage() {
     return matchesSearch && matchesFilter;
   });
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const request = submitRequest({
-      purpose,
-      location,
-      neededByDate,
-      returnDate,
-    });
-    if (!request) {
-      setError("Add at least one item and enter a purpose.");
+    setError("");
+
+    if (
+      bundle.length === 0 ||
+      !purpose.trim() ||
+      !location.trim() ||
+      !neededByDate ||
+      !returnDate
+    ) {
+      setError("Complete all required fields and add at least one item.");
       return;
     }
-    setError("");
-    setPurpose("");
-    setLocation("");
-    setNeededByDate("");
-    setReturnDate("");
-    setSheetOpen(false);
-    router.push("/my-requests");
+    if (returnDate < neededByDate) {
+      setError("Return date must be on or after the needed-by date.");
+      return;
+    }
+
+    const items = bundle.map((item) => ({
+      resourceModelId: Number(item.resourceModelId),
+      requestedQuantity: item.requestedQuantity,
+    }));
+    if (
+      items.some(
+        (item) =>
+          !Number.isInteger(item.resourceModelId) ||
+          item.resourceModelId < 1 ||
+          !Number.isInteger(item.requestedQuantity) ||
+          item.requestedQuantity < 1,
+      )
+    ) {
+      setError("One or more bundle items have invalid resource details.");
+      return;
+    }
+
+    const [firstItem, ...remainingItems] = items;
+    if (!firstItem) {
+      setError("Add at least one item before submitting.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await apiClient.assignments.create({
+        purpose: purpose.trim(),
+        location: location.trim(),
+        neededByDate: new Date(
+          `${neededByDate}T00:00:00.000Z`,
+        ).toISOString(),
+        returnDate: new Date(`${returnDate}T00:00:00.000Z`).toISOString(),
+        items: [firstItem, ...remainingItems],
+      });
+      clearBundle();
+      setPurpose("");
+      setLocation("");
+      setNeededByDate("");
+      setReturnDate("");
+      setSheetOverride(false);
+      router.push("/my-requests");
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "The request could not be submitted. Please try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -70,7 +153,7 @@ export default function CatalogPage() {
           id="bundle"
           className="button secondary"
           type="button"
-          onClick={() => setSheetOpen(true)}
+          onClick={() => setSheetOverride(true)}
         >
           Bundle <span className="count-badge">{bundle.length}</span>
         </button>
@@ -100,25 +183,43 @@ export default function CatalogPage() {
         </select>
       </div>
 
-      <div className="resource-grid">
-        {filtered.map((resource) => (
-          <ResourceCard
-            key={resource.id}
-            resource={resource}
-            quantity={quantities[resource.id] ?? 1}
-            onQuantityChange={(quantity) =>
-              setQuantities((current) => ({
-                ...current,
-                [resource.id]: quantity,
-              }))
-            }
-            onAdd={() => {
-              addToBundle(resource, quantities[resource.id] ?? 1)
-              setQuantities((current) => ({ ...current, [resource.id]: 1 }));
-            }}
-          />
-        ))}
-      </div>
+      {catalogError && (
+        <p className="form-error" role="alert">
+          {catalogError}
+        </p>
+      )}
+      {catalogLoading ? (
+        <p role="status">Loading catalog…</p>
+      ) : filtered.length === 0 ? (
+        <div className="empty-state">
+          <h2>No resources found</h2>
+          <p>
+            {catalogResources.length === 0
+              ? "There are no resources available yet."
+              : "Try changing your search or tracking-type filter."}
+          </p>
+        </div>
+      ) : (
+        <div className="resource-grid">
+          {filtered.map((resource) => (
+            <ResourceCard
+              key={resource.id}
+              resource={resource}
+              quantity={quantities[resource.id] ?? 1}
+              onQuantityChange={(quantity) =>
+                setQuantities((current) => ({
+                  ...current,
+                  [resource.id]: quantity,
+                }))
+              }
+              onAdd={() => {
+                addToBundle(resource, quantities[resource.id] ?? 1);
+                setQuantities((current) => ({ ...current, [resource.id]: 1 }));
+              }}
+            />
+          ))}
+        </div>
+      )}
 
       {sheetOpen && (
         <>
@@ -126,7 +227,7 @@ export default function CatalogPage() {
             className="sheet-backdrop"
             type="button"
             aria-label="Close bundle"
-            onClick={() => setSheetOpen(false)}
+            onClick={() => setSheetOverride(false)}
           />
           <aside className="bundle-sheet" aria-label="Request bundle">
             <div className="sheet-header">
@@ -138,7 +239,7 @@ export default function CatalogPage() {
                 className="icon-button"
                 type="button"
                 aria-label="Close"
-                onClick={() => setSheetOpen(false)}
+                onClick={() => setSheetOverride(false)}
               >
                 x
               </button>
@@ -235,8 +336,9 @@ export default function CatalogPage() {
                   />
                 </label>
                 <label>
-                  Location
+                  Location <span aria-hidden="true">*</span>
                   <input
+                    required
                     value={location}
                     onChange={(event) => setLocation(event.target.value)}
                     placeholder="e.g. Lab 204"
@@ -244,16 +346,18 @@ export default function CatalogPage() {
                 </label>
                 <div className="date-fields">
                   <label>
-                    Needed by
+                    Needed by <span aria-hidden="true">*</span>
                     <input
+                      required
                       type="date"
                       value={neededByDate}
                       onChange={(event) => setNeededByDate(event.target.value)}
                     />
                   </label>
                   <label>
-                    Return date
+                    Return date <span aria-hidden="true">*</span>
                     <input
+                      required
                       type="date"
                       value={returnDate}
                       onChange={(event) => setReturnDate(event.target.value)}
@@ -265,9 +369,9 @@ export default function CatalogPage() {
               <button
                 className="button primary submit-button"
                 type="submit"
-                disabled={bundle.length === 0}
+                disabled={bundle.length === 0 || submitting}
               >
-                Submit request
+                {submitting ? "Submitting…" : "Submit request"}
               </button>
             </form>
           </aside>
@@ -275,6 +379,34 @@ export default function CatalogPage() {
       )}
     </div>
   );
+}
+
+function mapCatalogResource(resource: ResourceWithStockResponse): ResourceModel {
+  const trackingType =
+    resource.trackingType === "SERIALIZED" ? "serialized" : "bulk";
+  const availableCount =
+    trackingType === "serialized"
+      ? (resource.stock.availableUnits ?? 0)
+      : (resource.stock.totalQuantity ?? 0);
+
+  return {
+    id: String(resource.resourceModelId),
+    name: resource.name,
+    description: resource.description,
+    trackingType,
+    lowQuantityThreshold: resource.lowQuantityThreshold,
+    availableCount,
+    isLowStock: resource.stock.isLowStock,
+  };
+}
+
+function subscribeToHashChange(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+
+function isBundleHash() {
+  return window.location.hash === "#bundle";
 }
 
 function ResourceCard({
@@ -290,6 +422,9 @@ function ResourceCard({
 }) {
   const [addedMessage, setAddedMessage] = useState("");
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isLowStock =
+    resource.isLowStock ??
+    resource.availableCount <= (resource.lowQuantityThreshold ?? 5);
 
   useEffect(
     () => () => {
@@ -315,9 +450,7 @@ function ResourceCard({
         </span>
         <span
           className={
-            resource.availableCount <= (resource.lowQuantityThreshold ?? 5)
-              ? "availability low"
-              : "availability"
+            isLowStock ? "availability low" : "availability"
           }
         >
           {resource.availableCount} available
@@ -345,7 +478,12 @@ function ResourceCard({
             }
           />
         </label>
-        <button className="button primary" type="button" onClick={handleAdd}>
+        <button
+          className="button primary"
+          type="button"
+          onClick={handleAdd}
+          disabled={resource.availableCount < 1}
+        >
           Add to bundle
         </button>
       </div>

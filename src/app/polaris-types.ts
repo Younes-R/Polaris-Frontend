@@ -8,6 +8,7 @@ export type ResourceModel = {
   trackingType: TrackingType;
   lowQuantityThreshold?: number;
   availableCount: number;
+  isLowStock?: boolean;
 };
 
 export type DraftBundleItem = {
