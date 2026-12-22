@@ -203,6 +203,12 @@
       }
     },
     "/items/{id}/events": {
+      "get": {
+        "operationId": "ItemsController_findEvents",
+        "parameters": [{ "name": "id", "required": true, "in": "path", "schema": { "type": "number" } }],
+        "responses": { "default": { "description": "" } },
+        "tags": ["Items"]
+      },
       "post": {
         "operationId": "ItemsController_createEvent",
         "parameters": [{ "name": "id", "required": true, "in": "path", "schema": { "type": "number" } }],
@@ -251,9 +257,7 @@
       "get": {
         "operationId": "AssignmentsController_findOne",
         "parameters": [{ "name": "id", "required": true, "in": "path", "schema": { "type": "number" } }],
-        "responses": {
-          "default": { "description": "", "content": { "application/json": { "schema": { "type": "object" } } } }
-        },
+        "responses": { "default": { "description": "" } },
         "tags": ["Assignments"]
       },
       "delete": {

@@ -1,180 +1,430 @@
 "use client";
 
-import { useState } from "react";
-import { usePolarisStore } from "../polaris-store";
-import type { AssignmentRequest, AssignmentRequestItem } from "../polaris-types";
+import { useEffect, useRef, useState } from "react";
+import {
+  ApiError,
+  apiClient,
+  type AssignmentRequestDetailResponse,
+  type AssignmentRequestResponse,
+  type AssignmentRequestStatus,
+  type ItemsResponse,
+  type ReviewAssignmentItemDto,
+  type TrackingType,
+} from "@/lib/api";
 
-type Decision = "approve" | "refuse";
+type Decision = "APPROVED" | "REFUSED";
+type StatusFilter = "ALL" | AssignmentRequestStatus;
+type AssignmentRequestDetailItem =
+  AssignmentRequestDetailResponse["assignmentRequestItems"][number];
+
+type ReviewDecisionDraft = {
+  item: AssignmentRequestDetailItem;
+  decision?: Decision;
+  serialiazedStockIds: number[];
+  approvedQuantity?: number;
+  refusalReason: string;
+};
+
+function getErrorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function statusClass(status: AssignmentRequestStatus) {
+  return status === "CANCELED" ? "cancelled" : status.toLowerCase();
+}
+
+function createDecisionDrafts(
+  request: AssignmentRequestDetailResponse,
+): ReviewDecisionDraft[] {
+  return request.assignmentRequestItems.map((item) => ({
+    item,
+    serialiazedStockIds: [],
+    refusalReason: "",
+  }));
+}
+
+function getAvailableBulkQuantity(
+  items: ItemsResponse | null,
+  resourceModelId: number,
+) {
+  return (
+    items?.[1]
+      .filter((stock) => stock.resourceModelId === resourceModelId)
+      .reduce((total, stock) => total + stock.quantity, 0) ?? 0
+  );
+}
 
 export default function RequestsPage() {
-  const {
-    requests,
-    serializedUnits,
-    bulkStocks,
-    saveDecisions,
-  } = usePolarisStore();
-  const [statusFilter, setStatusFilter] = useState("pending");
+  const [requests, setRequests] = useState<AssignmentRequestResponse[]>([]);
+  const [stockItems, setStockItems] = useState<ItemsResponse | null>(null);
+  const [requestLoading, setRequestLoading] = useState(true);
+  const [inventoryLoading, setInventoryLoading] = useState(true);
+  const [requestListError, setRequestListError] = useState("");
+  const [inventoryError, setInventoryError] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("PENDING");
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [decisions, setDecisions] = useState<AssignmentRequestItem[]>([]);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedRequest, setSelectedRequest] =
+    useState<AssignmentRequestDetailResponse | null>(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState("");
+  const [decisions, setDecisions] = useState<ReviewDecisionDraft[]>([]);
+  const [reviewError, setReviewError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const detailController = useRef<AbortController | null>(null);
 
+  useEffect(() => {
+    const controller = new AbortController();
+
+    apiClient.assignments
+      .list({}, controller.signal)
+      .then(setRequests)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setRequestListError(
+            getErrorMessage(error, "Requests could not be loaded."),
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRequestLoading(false);
+      });
+
+    apiClient.items
+      .list(controller.signal)
+      .then(setStockItems)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setInventoryError(
+            getErrorMessage(error, "Inventory availability could not be loaded."),
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setInventoryLoading(false);
+      });
+
+    return () => controller.abort();
+  }, []);
+
+  const query = search.trim().toLowerCase();
   const filtered = requests.filter((request) => {
     const matchesStatus =
-      statusFilter === "all" || request.status === statusFilter;
-    const query = search.toLowerCase();
+      statusFilter === "ALL" || request.status === statusFilter;
     const matchesSearch =
-      request.requesterName?.toLowerCase().includes(query) ||
-      request.requesterEmail?.toLowerCase().includes(query) ||
+      `user ${request.userId}`.includes(query) ||
+      String(request.userId).includes(query) ||
       request.purpose.toLowerCase().includes(query);
     return matchesStatus && matchesSearch;
   });
 
-  const selected =
-    requests.find((request) => request.id === selectedId) ?? null;
   const readOnly =
-    selected?.status === "approved" ||
-    selected?.status === "refused" ||
-    selected?.status === "cancelled";
+    selectedRequest?.status === "APPROVED" ||
+    selectedRequest?.status === "REFUSED" ||
+    selectedRequest?.status === "CANCELED";
 
-  function openRequest(request: AssignmentRequest) {
-    setSelectedId(request.id);
-    setDecisions(
-      request.items.map((item) => ({
-        ...item,
-        assignedUnitIds: item.assignedUnitIds ? [...item.assignedUnitIds] : [],
-      })),
-    );
+  async function openRequest(requestId: number) {
+    detailController.current?.abort();
+    const controller = new AbortController();
+    detailController.current = controller;
+    setSelectedId(requestId);
+    setSelectedRequest(null);
+    setDecisions([]);
+    setDetailsError("");
+    setReviewError("");
+    setDetailsLoading(true);
+
+    try {
+      const request = await apiClient.assignments.get(
+        requestId,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setSelectedRequest(request);
+      setDecisions(createDecisionDrafts(request));
+      setRequests((current) =>
+        current.map((entry) =>
+          entry.ResourceAssignmentRequestId === requestId ? request : entry,
+        ),
+      );
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setDetailsError(
+          getErrorMessage(error, "Request details could not be loaded."),
+        );
+      }
+    } finally {
+      if (!controller.signal.aborted) setDetailsLoading(false);
+    }
   }
 
-  function getDecision(item: AssignmentRequestItem): Decision | undefined {
-    if (item.itemStatus === "approved") return "approve";
-    if (item.itemStatus === "refused") return "refuse";
-    return undefined;
+  function closeRequest() {
+    detailController.current?.abort();
+    detailController.current = null;
+    setSelectedId(null);
+    setSelectedRequest(null);
+    setDetailsError("");
+    setReviewError("");
   }
 
-  function setDecision(
-    itemId: string,
-    decision: Decision,
-  ) {
+  function setDecision(itemId: number, decision: Decision) {
     setDecisions((current) =>
-      current.map((item) => {
-        if (item.id !== itemId) return item;
-        if (decision === "refuse") {
+      current.map((draft) => {
+        if (draft.item.AssignmentRequestItemId !== itemId) return draft;
+
+        if (decision === "REFUSED") {
           return {
-            ...item,
-            itemStatus: "refused",
+            ...draft,
+            decision,
+            serialiazedStockIds: [],
             approvedQuantity: undefined,
-            assignedUnitIds: [],
           };
         }
 
-        if (item.trackingType === "serialized") {
-          const available = serializedUnits.filter(
+        const trackingType = draft.item.resourceModel.trackingType;
+        if (trackingType === "SERIALIZED") {
+          if (draft.decision === "APPROVED") return draft;
+          const available = (stockItems?.[0] ?? []).filter(
             (unit) =>
-              unit.resourceModelId === item.resourceModelId &&
-              unit.state === "in_service" &&
+              unit.resourceModelId === draft.item.resourceModelId &&
+              unit.state === "IN_SERVICE" &&
               !unit.isAssigned,
           );
-          if (available.length === 0) return item;
-          const quantity = Math.min(item.requestedQuantity, available.length);
+          if (available.length < draft.item.requestedQuantity) return draft;
           return {
-            ...item,
-            itemStatus: "approved",
-            approvedQuantity: quantity,
-            assignedUnitIds: available
-              .slice(0, quantity)
-              .map((unit) => unit.id),
-            refusalReason: undefined,
+            ...draft,
+            decision,
+            serialiazedStockIds: available
+              .slice(0, draft.item.requestedQuantity)
+              .map((unit) => unit.serialiazedStockId),
+            approvedQuantity: undefined,
+            refusalReason: "",
           };
         }
 
-        const stock = bulkStocks.find(
-          (entry) => entry.resourceModelId === item.resourceModelId,
+        const availableQuantity = getAvailableBulkQuantity(
+          stockItems,
+          draft.item.resourceModelId,
         );
-        if ((stock?.quantity ?? 0) === 0) return item;
-        const quantity = Math.min(
-          item.requestedQuantity,
-          stock?.quantity ?? 0,
-        );
+        if (availableQuantity < 1) return draft;
+        if (draft.decision === "APPROVED") return draft;
         return {
-          ...item,
-          itemStatus: "approved",
-          approvedQuantity: quantity,
-          assignedUnitIds: [],
-          refusalReason: undefined,
+          ...draft,
+          decision,
+          serialiazedStockIds: [],
+          approvedQuantity: Math.min(
+            draft.item.requestedQuantity,
+            availableQuantity,
+          ),
+          refusalReason: "",
         };
       }),
     );
   }
 
-  function toggleUnit(itemId: string, unitId: string) {
+  function toggleUnit(itemId: number, unitId: number) {
     setDecisions((current) =>
-      current.map((item) => {
-        if (item.id !== itemId) return item;
-        const selectedIds = item.assignedUnitIds ?? [];
-        const isSelected = selectedIds.includes(unitId);
-        const nextIds = isSelected
-          ? selectedIds.filter((id) => id !== unitId)
-          : [...selectedIds, unitId];
+      current.map((draft) => {
+        if (draft.item.AssignmentRequestItemId !== itemId) return draft;
+        const isSelected = draft.serialiazedStockIds.includes(unitId);
+        if (
+          !isSelected &&
+          draft.serialiazedStockIds.length >= draft.item.requestedQuantity
+        ) {
+          return draft;
+        }
         return {
-          ...item,
-          assignedUnitIds: nextIds,
-          approvedQuantity: nextIds.length,
+          ...draft,
+          serialiazedStockIds: isSelected
+            ? draft.serialiazedStockIds.filter((id) => id !== unitId)
+            : [...draft.serialiazedStockIds, unitId],
         };
       }),
     );
   }
 
-  function setBulkQuantity(itemId: string, quantity: number) {
+  function setBulkQuantity(itemId: number, quantity: number) {
     setDecisions((current) =>
-      current.map((item) => {
-        if (item.id !== itemId) return item;
-        const stock = bulkStocks.find(
-          (entry) => entry.resourceModelId === item.resourceModelId,
+      current.map((draft) => {
+        if (draft.item.AssignmentRequestItemId !== itemId) return draft;
+        const availableQuantity = getAvailableBulkQuantity(
+          stockItems,
+          draft.item.resourceModelId,
         );
-        const safeQuantity = Math.max(
-          1,
-          Math.min(quantity, item.requestedQuantity, stock?.quantity ?? 0),
-        );
-        return { ...item, approvedQuantity: safeQuantity };
+        return {
+          ...draft,
+          approvedQuantity: Math.max(
+            1,
+            Math.min(
+              quantity,
+              draft.item.requestedQuantity,
+              availableQuantity,
+            ),
+          ),
+        };
       }),
     );
   }
 
-  function setRefusalReason(itemId: string, refusalReason: string) {
+  function setRefusalReason(itemId: number, refusalReason: string) {
     setDecisions((current) =>
-      current.map((item) =>
-        item.id === itemId ? { ...item, refusalReason } : item,
+      current.map((draft) =>
+        draft.item.AssignmentRequestItemId === itemId
+          ? { ...draft, refusalReason }
+          : draft,
       ),
     );
   }
 
-  function isValid(item: AssignmentRequestItem) {
-    if (item.itemStatus === "refused") return true;
-    if (item.itemStatus !== "approved") return false;
-    if (item.trackingType === "serialized") {
+  function isValidDecision(draft: ReviewDecisionDraft) {
+    if (draft.item.status !== "PENDING") return false;
+    if (draft.decision === "REFUSED") return true;
+    if (draft.decision !== "APPROVED") return false;
+    if (inventoryLoading || inventoryError || stockItems === null) return false;
+
+    if (draft.item.resourceModel.trackingType === "SERIALIZED") {
       return (
-        (item.assignedUnitIds?.length ?? 0) > 0 &&
-        (item.assignedUnitIds?.length ?? 0) ===
-          Math.max(1, item.approvedQuantity ?? 0)
+        draft.serialiazedStockIds.length === draft.item.requestedQuantity
       );
     }
-    return (item.approvedQuantity ?? 0) > 0;
+
+    const availableQuantity = getAvailableBulkQuantity(
+      stockItems,
+      draft.item.resourceModelId,
+    );
+    return (
+      (draft.approvedQuantity ?? 0) >= 1 &&
+      (draft.approvedQuantity ?? 0) <= draft.item.requestedQuantity &&
+      (draft.approvedQuantity ?? 0) <= availableQuantity
+    );
   }
 
-  const hasValidDecision = decisions.some(isValid);
-  const hasInvalidApprovedSerialized = decisions.some(
-    (item) =>
-      item.itemStatus === "approved" &&
-      item.trackingType === "serialized" &&
-      (item.assignedUnitIds?.length ?? 0) !==
-        Math.max(1, item.approvedQuantity ?? 0),
-  );
+  const hasValidDecision = decisions.some(isValidDecision);
 
-  function save() {
-    if (!selectedId || !hasValidDecision || hasInvalidApprovedSerialized) return;
-    saveDecisions(selectedId, decisions);
+  async function refreshAfterConflict(requestId: number) {
+    const [requestResult, itemsResult] = await Promise.allSettled([
+      apiClient.assignments.get(requestId),
+      apiClient.items.list(),
+    ]);
+
+    if (requestResult.status === "fulfilled") {
+      setSelectedRequest(requestResult.value);
+      setRequests((current) =>
+        current.map((request) =>
+          request.ResourceAssignmentRequestId === requestId
+            ? requestResult.value
+            : request,
+        ),
+      );
+      setDecisions(createDecisionDrafts(requestResult.value));
+      setDetailsError("");
+    } else {
+      setDetailsError(
+        `The request could not be refreshed: ${getErrorMessage(
+          requestResult.reason,
+          "Unknown error.",
+        )}`,
+      );
+    }
+
+    if (itemsResult.status === "fulfilled") {
+      setStockItems(itemsResult.value);
+      setInventoryError("");
+    } else {
+      setInventoryError(
+        `Inventory availability could not be refreshed: ${getErrorMessage(
+          itemsResult.reason,
+          "Unknown error.",
+        )}`,
+      );
+    }
   }
+
+  async function save() {
+    if (selectedId === null || !hasValidDecision || saving) return;
+
+    const payload = decisions.flatMap((draft): ReviewAssignmentItemDto[] => {
+      if (!isValidDecision(draft) || !draft.decision) return [];
+
+      const decision: ReviewAssignmentItemDto = {
+        assignmentRequestItemId: draft.item.AssignmentRequestItemId,
+        decision: draft.decision,
+      };
+
+      if (draft.decision === "REFUSED") {
+        const refusalReason = draft.refusalReason.trim();
+        if (refusalReason) decision.refusalReason = refusalReason;
+      } else if (draft.item.resourceModel.trackingType === "SERIALIZED") {
+        decision.serialiazedStockIds = draft.serialiazedStockIds;
+      } else {
+        decision.approvedQuantity = draft.approvedQuantity;
+      }
+
+      return [decision];
+    });
+
+    const [firstDecision, ...remainingDecisions] = payload;
+    if (!firstDecision) return;
+
+    setSaving(true);
+    setReviewError("");
+    try {
+      const updated = await apiClient.assignments.review(selectedId, {
+        decisions: [firstDecision, ...remainingDecisions],
+      });
+      const submittedItemIds = new Set(
+        payload.map((decision) => decision.assignmentRequestItemId),
+      );
+      setSelectedRequest(updated);
+      setRequests((current) =>
+        current.map((request) =>
+          request.ResourceAssignmentRequestId === selectedId ? updated : request,
+        ),
+      );
+      setDecisions((current) => {
+        const previousDrafts = new Map(
+          current.map((draft) => [
+            draft.item.AssignmentRequestItemId,
+            draft,
+          ]),
+        );
+        return createDecisionDrafts(updated).map((draft) => {
+          const itemId = draft.item.AssignmentRequestItemId;
+          const previous = previousDrafts.get(itemId);
+          return draft.item.status === "PENDING" &&
+            !submittedItemIds.has(itemId) &&
+            previous
+            ? { ...previous, item: draft.item }
+            : draft;
+        });
+      });
+
+      try {
+        setStockItems(await apiClient.items.list());
+        setInventoryError("");
+      } catch (error) {
+        const message = getErrorMessage(
+          error,
+          "Inventory availability could not be refreshed.",
+        );
+        setInventoryError(message);
+        setReviewError(
+          `Decisions were saved, but inventory could not be refreshed: ${message}`,
+        );
+      }
+    } catch (error) {
+      setReviewError(
+        getErrorMessage(error, "The decisions could not be saved."),
+      );
+      if (error instanceof ApiError && error.isConflict) {
+        await refreshAfterConflict(selectedId);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const serializedStocks = stockItems?.[0] ?? [];
 
   return (
     <div className="requests-page">
@@ -190,7 +440,7 @@ export default function RequestsPage() {
           <span className="sr-only">Search requests</span>
           <input
             type="search"
-            placeholder="Search requester or purpose..."
+            placeholder="Search user ID or purpose..."
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
@@ -199,19 +449,35 @@ export default function RequestsPage() {
           className="filter-select"
           aria-label="Filter requests by status"
           value={statusFilter}
-          onChange={(event) => setStatusFilter(event.target.value)}
+          onChange={(event) =>
+            setStatusFilter(event.target.value as StatusFilter)
+          }
         >
-          <option value="pending">Pending</option>
-          <option value="all">All statuses</option>
-          <option value="partially_approved">Partially approved</option>
-          <option value="approved">Approved</option>
-          <option value="refused">Refused</option>
-          <option value="cancelled">Cancelled</option>
+          <option value="PENDING">Pending</option>
+          <option value="ALL">All statuses</option>
+          <option value="PARTIALLY_APPROVED">Partially approved</option>
+          <option value="APPROVED">Approved</option>
+          <option value="REFUSED">Refused</option>
+          <option value="CANCELED">Canceled</option>
         </select>
       </div>
 
+      {inventoryError && (
+        <p className="form-error" role="alert">
+          Inventory availability: {inventoryError}
+        </p>
+      )}
+
       <div className="queue-list">
-        {filtered.length === 0 ? (
+        {requestListError ? (
+          <p className="form-error" role="alert">
+            {requestListError}
+          </p>
+        ) : requestLoading ? (
+          <div className="empty-state compact">
+            <h3>Loading requests…</h3>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="empty-state compact">
             <h3>No requests match this view</h3>
           </div>
@@ -220,289 +486,341 @@ export default function RequestsPage() {
             <button
               className="queue-row"
               type="button"
-              key={request.id}
-              onClick={() => openRequest(request)}
+              key={request.ResourceAssignmentRequestId}
+              onClick={() =>
+                openRequest(request.ResourceAssignmentRequestId)
+              }
             >
               <div>
-                <p className="request-id">{request.id}</p>
-                <strong>{request.requesterName}</strong>
-                <span>{request.requesterEmail}</span>
+                <p className="request-id">
+                  REQ-{request.ResourceAssignmentRequestId}
+                </p>
+                <strong>User #{request.userId}</strong>
+                <span>{request.location}</span>
               </div>
               <div className="queue-purpose">
                 <strong>{request.purpose}</strong>
-                <span>{request.items.length} line items</span>
+                <span>
+                  {request.assignmentRequestItems.length} line items
+                </span>
               </div>
               <div className="queue-dates">
-                {request.neededByDate && (
-                  <span>
-                    Needed {new Date(request.neededByDate).toLocaleDateString()}
-                  </span>
-                )}
+                <span>
+                  Needed {new Date(request.neededByDate).toLocaleDateString()}
+                </span>
               </div>
-              <span className={`status-badge ${request.status}`}>
-                {request.status.replace("_", " ")}
+              <span className={`status-badge ${statusClass(request.status)}`}>
+                {request.status.replace("_", " ").toLowerCase()}
               </span>
             </button>
           ))
         )}
       </div>
 
-      {selected && (
+      {selectedId !== null && (
         <>
           <button
             className="sheet-backdrop"
             type="button"
             aria-label="Close request"
-            onClick={() => setSelectedId(null)}
+            onClick={closeRequest}
           />
-          <aside className="bundle-sheet review-sheet" aria-label="Request details">
+          <aside
+            className="bundle-sheet review-sheet"
+            aria-label="Request details"
+          >
             <div className="sheet-header">
               <div>
-                <p className="eyebrow">{selected.id}</p>
+                <p className="eyebrow">REQ-{selectedId}</p>
                 <h2>Review request</h2>
               </div>
               <button
                 className="icon-button"
                 type="button"
                 aria-label="Close"
-                onClick={() => setSelectedId(null)}
+                onClick={closeRequest}
               >
                 x
               </button>
             </div>
             <div className="review-content">
-              <div className="review-meta">
-                <div>
-                  <span>Requester</span>
-                  <strong>{selected.requesterName}</strong>
-                  <small>{selected.requesterEmail}</small>
+              {detailsLoading && (
+                <div className="empty-state compact">
+                  <h3>Loading request details…</h3>
                 </div>
-                <span className={`status-badge ${selected.status}`}>
-                  {selected.status.replace("_", " ")}
-                </span>
-              </div>
-              <div className="review-purpose">
-                <span>Purpose</span>
-                <strong>{selected.purpose}</strong>
-                {selected.location && <small>Location: {selected.location}</small>}
-              </div>
+              )}
+              {detailsError && (
+                <p className="form-error" role="alert">
+                  {detailsError}
+                </p>
+              )}
+              {selectedRequest && (
+                <>
+                  <div className="review-meta">
+                    <div>
+                      <span>Requester</span>
+                      <strong>User #{selectedRequest.userId}</strong>
+                    </div>
+                    <span
+                      className={`status-badge ${statusClass(
+                        selectedRequest.status,
+                      )}`}
+                    >
+                      {selectedRequest.status.replace("_", " ").toLowerCase()}
+                    </span>
+                  </div>
+                  <div className="review-purpose">
+                    <span>Purpose</span>
+                    <strong>{selectedRequest.purpose}</strong>
+                    <small>Location: {selectedRequest.location}</small>
+                    <small>
+                      Needed by{" "}
+                      {new Date(
+                        selectedRequest.neededByDate,
+                      ).toLocaleDateString()}
+                    </small>
+                    <small>
+                      Return by{" "}
+                      {new Date(
+                        selectedRequest.returnDate,
+                      ).toLocaleDateString()}
+                    </small>
+                  </div>
 
-              <div className="review-items">
-                {decisions.map((item) => {
-                  const availableSerialized = serializedUnits.filter(
-                    (unit) =>
-                      unit.resourceModelId === item.resourceModelId &&
-                      unit.state === "in_service" &&
-                      (!unit.isAssigned ||
-                        item.assignedUnitIds?.includes(unit.id)),
-                  );
-                  const stock = bulkStocks.find(
-                    (entry) => entry.resourceModelId === item.resourceModelId,
-                  );
-                  const decision = getDecision(item);
+                  <div className="review-items">
+                    {decisions.map((draft) => {
+                      const item = draft.item;
+                      const trackingType: TrackingType =
+                        item.resourceModel.trackingType;
+                      const availableSerialized = serializedStocks.filter(
+                        (unit) =>
+                          unit.resourceModelId === item.resourceModelId &&
+                          unit.state === "IN_SERVICE" &&
+                          (!unit.isAssigned ||
+                            draft.serialiazedStockIds.includes(
+                              unit.serialiazedStockId,
+                            )),
+                      );
+                      const availableBulk = getAvailableBulkQuantity(
+                        stockItems,
+                        item.resourceModelId,
+                      );
+                      const decision = draft.decision;
+                      const isPending =
+                        item.status === "PENDING" && !readOnly;
+                      const canApprove =
+                        !inventoryLoading &&
+                        !inventoryError &&
+                        stockItems !== null &&
+                        (trackingType === "SERIALIZED"
+                          ? availableSerialized.length >=
+                            item.requestedQuantity
+                          : availableBulk > 0);
 
-                  return (
-                    <section className="review-item" key={item.id}>
-                      <div className="review-item-heading">
-                        <div>
-                          <strong>{item.resourceModelName}</strong>
-                          <span>
-                            Requested: {item.requestedQuantity}{" "}
-                            {item.trackingType === "serialized"
-                              ? "units"
-                              : "pieces"}
-                          </span>
-                        </div>
-                        <span className={`tracking-badge ${item.trackingType}`}>
-                          {item.trackingType}
-                        </span>
-                      </div>
+                      return (
+                        <section
+                          className="review-item"
+                          key={item.AssignmentRequestItemId}
+                        >
+                          <div className="review-item-heading">
+                            <div>
+                              <strong>{item.resourceModel.name}</strong>
+                              <span>
+                                Requested: {item.requestedQuantity}{" "}
+                                {trackingType === "SERIALIZED"
+                                  ? "units"
+                                  : "pieces"}
+                              </span>
+                            </div>
+                            <span
+                              className={`tracking-badge ${trackingType.toLowerCase()}`}
+                            >
+                              {trackingType.toLowerCase()}
+                            </span>
+                          </div>
 
-                      {readOnly ? (
-                        <div className="readonly-detail">
-                          <span className={`status-badge small ${item.itemStatus}`}>
-                            {item.itemStatus}
-                          </span>
-                          {item.itemStatus === "approved" &&
-                            item.trackingType === "serialized" &&
-                            item.assignedUnitIds && (
-                              <p>
-                                {item.assignedUnitIds
-                                  .map((id) => {
-                                    const unit = serializedUnits.find(
-                                      (entry) => entry.id === id,
-                                    );
-                                    if (!unit) {
-                                      return `Unit status unavailable: ${id}`;
-                                    }
-                                    return `${unit.isAssigned ? "On loan" : "Returned to lab"}: ${unit.serialNumber}`;
-                                  })
-                                  .join(", ")}
-                              </p>
-                            )}
-                          {item.itemStatus === "approved" &&
-                            item.trackingType === "bulk" && (
-                              <p>Approved quantity: {item.approvedQuantity} pieces</p>
-                            )}
-                          {item.refusalReason && (
-                            <p>Reason: {item.refusalReason}</p>
-                          )}
-                        </div>
-                      ) : (
-                        <>
-                          {item.trackingType === "serialized" &&
-                          availableSerialized.length === 0 ? (
+                          {!isPending ? (
+                            <div className="readonly-detail">
+                              <span
+                                className={`status-badge small ${item.status.toLowerCase()}`}
+                              >
+                                {item.status.toLowerCase()}
+                              </span>
+                            </div>
+                          ) : (
                             <>
-                              <p className="out-of-stock">Out of stock</p>
+                              {stockItems !== null &&
+                                !inventoryLoading &&
+                                trackingType === "SERIALIZED" &&
+                                availableSerialized.length <
+                                  item.requestedQuantity && (
+                                  <p className="out-of-stock" role="status">
+                                    {availableSerialized.length} of{" "}
+                                    {item.requestedQuantity} serialized units
+                                    are available; this request must be
+                                    fulfilled in full.
+                                  </p>
+                                )}
+                              {inventoryError && (
+                                <p className="form-error" role="alert">
+                                  Stock choices are unavailable until inventory
+                                  reloads.
+                                </p>
+                              )}
                               <div className="decision-actions">
                                 <button
-                                  className="decision-button"
+                                  className={
+                                    decision === "APPROVED"
+                                      ? "decision-button active"
+                                      : "decision-button"
+                                  }
                                   type="button"
-                                  disabled
+                                  disabled={!canApprove}
+                                  onClick={() =>
+                                    setDecision(
+                                      item.AssignmentRequestItemId,
+                                      "APPROVED",
+                                    )
+                                  }
                                 >
                                   Approve
                                 </button>
                                 <button
                                   className={
-                                    decision === "refuse"
+                                    decision === "REFUSED"
                                       ? "decision-button danger active"
                                       : "decision-button danger"
                                   }
                                   type="button"
-                                  onClick={() => setDecision(item.id, "refuse")}
+                                  onClick={() =>
+                                    setDecision(
+                                      item.AssignmentRequestItemId,
+                                      "REFUSED",
+                                    )
+                                  }
                                 >
                                   Refuse
                                 </button>
                               </div>
-                            </>
-                          ) : (
-                            <div className="decision-actions">
-                              <button
-                                className={
-                                  decision === "approve"
-                                    ? "decision-button active"
-                                    : "decision-button"
-                                }
-                                type="button"
-                                disabled={
-                                  item.trackingType === "bulk" &&
-                                  (stock?.quantity ?? 0) === 0
-                                }
-                                onClick={() => setDecision(item.id, "approve")}
-                              >
-                                Approve
-                              </button>
-                              <button
-                                className={
-                                  decision === "refuse"
-                                    ? "decision-button danger active"
-                                    : "decision-button danger"
-                                }
-                                type="button"
-                                onClick={() => setDecision(item.id, "refuse")}
-                              >
-                                Refuse
-                              </button>
-                            </div>
-                          )}
 
-                          {decision === "approve" &&
-                            item.trackingType === "serialized" && (
-                              <div className="unit-selector">
-                                {availableSerialized.map((unit) => {
-                                  const checked =
-                                    item.assignedUnitIds?.includes(unit.id) ??
-                                    false;
-                                  return (
-                                    <label key={unit.id}>
+                              {decision === "APPROVED" &&
+                                trackingType === "SERIALIZED" && (
+                                  <div className="unit-selector">
+                                    {availableSerialized.map((unit) => {
+                                      const checked =
+                                        draft.serialiazedStockIds.includes(
+                                          unit.serialiazedStockId,
+                                        );
+                                      return (
+                                        <label
+                                          key={unit.serialiazedStockId}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            disabled={
+                                              !checked &&
+                                              draft.serialiazedStockIds
+                                                .length >=
+                                                item.requestedQuantity
+                                            }
+                                            onChange={() =>
+                                              toggleUnit(
+                                                item.AssignmentRequestItemId,
+                                                unit.serialiazedStockId,
+                                              )
+                                            }
+                                          />
+                                          <span>
+                                            <strong>{unit.serialNumber}</strong>
+                                            <small>{unit.location}</small>
+                                          </span>
+                                        </label>
+                                      );
+                                    })}
+                                    <small>
+                                      Select exactly {item.requestedQuantity}{" "}
+                                      units (
+                                      {draft.serialiazedStockIds.length}{" "}
+                                      selected).
+                                    </small>
+                                  </div>
+                                )}
+
+                              {decision === "APPROVED" &&
+                                trackingType === "BULK" && (
+                                  <div className="bulk-controls">
+                                    <span>
+                                      Available: {availableBulk} pieces
+                                    </span>
+                                    <label>
+                                      Approved quantity
                                       <input
-                                        type="checkbox"
-                                        checked={checked}
-                                        disabled={
-                                          !checked &&
-                                          (item.assignedUnitIds?.length ?? 0) >=
-                                            item.requestedQuantity
-                                        }
-                                        onChange={() =>
-                                          toggleUnit(item.id, unit.id)
+                                        type="number"
+                                        min="1"
+                                        max={Math.min(
+                                          item.requestedQuantity,
+                                          availableBulk,
+                                        )}
+                                        value={draft.approvedQuantity ?? 1}
+                                        onChange={(event) =>
+                                          setBulkQuantity(
+                                            item.AssignmentRequestItemId,
+                                            Number(event.target.value),
+                                          )
                                         }
                                       />
-                                      <span>
-                                        <strong>{unit.serialNumber}</strong>
-                                        <small>{unit.location}</small>
-                                      </span>
                                     </label>
-                                  );
-                                })}
-                              </div>
-                            )}
-
-                          {decision === "approve" &&
-                            item.trackingType === "bulk" && (
-                              <div className="bulk-controls">
-                                <span>
-                                  Available: {stock?.quantity ?? 0} pieces
-                                </span>
-                                <label>
-                                  Approved quantity
-                                  <input
-                                    type="number"
-                                    min="1"
-                                    max={Math.min(
-                                      item.requestedQuantity,
-                                      stock?.quantity ?? 0,
+                                    {availableBulk -
+                                      (draft.approvedQuantity ?? 0) <
+                                      item.resourceModel
+                                        .lowQuantityThreshold && (
+                                      <p className="low-stock">
+                                        Low-stock warning: remaining quantity
+                                        will drop below threshold.
+                                      </p>
                                     )}
-                                    value={item.approvedQuantity ?? 1}
+                                  </div>
+                                )}
+
+                              {decision === "REFUSED" && (
+                                <label className="refusal-field">
+                                  Refusal reason (optional)
+                                  <input
+                                    value={draft.refusalReason}
                                     onChange={(event) =>
-                                      setBulkQuantity(
-                                        item.id,
-                                        Number(event.target.value),
+                                      setRefusalReason(
+                                        item.AssignmentRequestItemId,
+                                        event.target.value,
                                       )
                                     }
+                                    placeholder="Reason for refusal"
                                   />
                                 </label>
-                                {(stock?.quantity ?? 0) -
-                                  (item.approvedQuantity ?? 0) <
-                                  (stock?.lowQuantityThreshold ?? 0) && (
-                                  <p className="low-stock">
-                                    Low-stock warning: remaining quantity
-                                    will drop below threshold.
-                                  </p>
-                                )}
-                              </div>
-                            )}
-
-                          {decision === "refuse" && (
-                            <label className="refusal-field">
-                              Refusal reason (optional)
-                              <input
-                                value={item.refusalReason ?? ""}
-                                onChange={(event) =>
-                                  setRefusalReason(
-                                    item.id,
-                                    event.target.value,
-                                  )
-                                }
-                                placeholder="Reason for refusal"
-                              />
-                            </label>
+                              )}
+                            </>
                           )}
-                        </>
-                      )}
-                    </section>
-                  );
-                })}
-              </div>
+                        </section>
+                      );
+                    })}
+                  </div>
 
-              {!readOnly && (
-                <button
-                  className="button primary submit-button"
-                  type="button"
-                  disabled={!hasValidDecision || hasInvalidApprovedSerialized}
-                  onClick={save}
-                >
-                  Save decisions
-                </button>
+                  {reviewError && (
+                    <p className="form-error" role="alert">
+                      {reviewError}
+                    </p>
+                  )}
+                  {!readOnly && (
+                    <button
+                      className="button primary submit-button"
+                      type="button"
+                      disabled={!hasValidDecision || saving}
+                      onClick={save}
+                    >
+                      {saving ? "Saving…" : "Save decisions"}
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </aside>

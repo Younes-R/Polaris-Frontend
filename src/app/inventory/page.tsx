@@ -1,19 +1,58 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  apiClient,
+  type AssignmentRequestWithUnitsResponse,
+  type AssignmentUnit,
+  type ResourceEvent,
+  type ResourceEventType,
+  type SerializedStockState,
+  type SerialiazedStock,
+  type ItemsResponse,
+  type ResourceWithStockResponse,
+} from "@/lib/api";
+import { useResourceEventDraft } from "@/hooks/useResourceEventDraft";
 import { usePolarisStore } from "../polaris-store";
 import { StockItemsBatchInput } from "../stock-items-batch-input";
 import type {
   BulkKitRowInput,
   NewResourceModelInput,
-  ResourceEventType,
   SerializedStockRowInput,
-  SerializedUnit,
 } from "../polaris-types";
 
 type InventoryTab = "stock" | "loans" | "events";
-type InventoryDialog = { mode: "return" | "event"; unitId: string };
+type ActiveLoan = {
+  request: AssignmentRequestWithUnitsResponse;
+  item: AssignmentRequestWithUnitsResponse["assignmentRequestItems"][number];
+  unit: AssignmentUnit;
+};
+type InventoryDialog =
+  | { mode: "return"; loan: ActiveLoan }
+  | {
+      mode: "event";
+      stock: SerialiazedStock;
+      resourceModelName: string;
+    };
 type ReturnChoice = "working_order" | ResourceEventType;
+type InventoryEvent = ResourceEvent & {
+  serialNumber: string;
+  resourceModelName: string;
+};
+type CommittedReturnEvent = {
+  type: ResourceEventType;
+  description?: string;
+};
+
+function getAssignmentUnitKey(loan: ActiveLoan) {
+  return `${loan.request.ResourceAssignmentRequestId}:${loan.item.AssignmentRequestItemId}:${loan.unit.unitId}`;
+}
 
 const emptySerializedRow = (): SerializedStockRowInput => ({
   serialNumber: "",
@@ -26,26 +65,49 @@ const emptyBulkRow = (): BulkKitRowInput => ({
 });
 
 const eventLabels: Record<ResourceEventType, string> = {
-  breakdown: "Breakdown",
-  repair: "Repair",
-  preventive_maintenance: "Preventive maintenance",
+  BREAKDOWN: "Breakdown",
+  REPAIR: "Repair",
+  PREVENTIVE_MAINTENANCE: "Preventive maintenance",
 };
 
 function formatEventType(type: ResourceEventType) {
   return eventLabels[type];
 }
 
+function eventNextState(type: ResourceEventType): SerializedStockState {
+  switch (type) {
+    case "BREAKDOWN":
+      return "OUT_OF_SERVICE";
+    case "REPAIR":
+      return "IN_SERVICE";
+    case "PREVENTIVE_MAINTENANCE":
+      return "IN_MAINTENANCE";
+  }
+}
+
+function getErrorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
+}
+
 export default function InventoryPage() {
-  const {
-    serializedUnits,
-    bulkStocks,
-    requests,
-    events,
-    resourceModels,
-    processUnitReturn,
-    logUnitEvent,
-    registerResourceModel,
-  } = usePolarisStore();
+  const { serializedUnits, bulkStocks, registerResourceModel } =
+    usePolarisStore();
+  const [stockResources, setStockResources] = useState<
+    ResourceWithStockResponse[]
+  >([]);
+  const [stockItems, setStockItems] = useState<ItemsResponse | null>(null);
+  const [stockLoading, setStockLoading] = useState(true);
+  const [stockError, setStockError] = useState("");
+  const [assignmentRequests, setAssignmentRequests] = useState<
+    AssignmentRequestWithUnitsResponse[]
+  >([]);
+  const [loansLoading, setLoansLoading] = useState(false);
+  const [loansError, setLoansError] = useState("");
+  const [loanReloadKey, setLoanReloadKey] = useState(0);
+  const [eventHistory, setEventHistory] = useState<InventoryEvent[]>([]);
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [eventsError, setEventsError] = useState("");
+  const [eventReloadKey, setEventReloadKey] = useState(0);
   const [activeTab, setActiveTab] = useState<InventoryTab>("stock");
   const [dialog, setDialog] = useState<InventoryDialog | null>(null);
   const [resourceFormOpen, setResourceFormOpen] = useState(false);
@@ -68,15 +130,188 @@ export default function InventoryPage() {
   const [resourceSuccess, setResourceSuccess] = useState("");
   const [returnChoice, setReturnChoice] =
     useState<ReturnChoice>("working_order");
+  const [returnQuantity, setReturnQuantity] = useState(1);
+  const [returnEventLogged, setReturnEventLogged] = useState(false);
+  const [returnSubmitting, setReturnSubmitting] = useState(false);
   const [eventType, setEventType] =
-    useState<ResourceEventType>("breakdown");
+    useState<ResourceEventType>("BREAKDOWN");
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
+  const committedReturnEvents = useRef(
+    new Map<string, CommittedReturnEvent>(),
+  );
 
-  const selectedUnit = dialog
-    ? serializedUnits.find((unit) => unit.id === dialog.unitId)
-    : undefined;
-  const activeLoans = serializedUnits.filter((unit) => unit.isAssigned);
+  const eventStockId =
+    dialog?.mode === "event"
+      ? dialog.stock.serialiazedStockId
+      : dialog?.mode === "return" &&
+          returnChoice !== "working_order" &&
+          dialog.loan.unit.serializedStockId !== null
+        ? dialog.loan.unit.serializedStockId
+        : null;
+  const eventDraft = useResourceEventDraft(apiClient.flow3, eventStockId);
+
+  const loadStock = useCallback(
+    (signal?: AbortSignal) =>
+      Promise.all([
+        apiClient.resources.listWithStock(signal),
+        apiClient.items.list(signal),
+      ]),
+    [],
+  );
+
+  const reloadStock = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const [resources, items] = await loadStock(signal);
+        if (signal?.aborted) return;
+        setStockResources(resources);
+        setStockItems(items);
+      } catch (requestError) {
+        if (!signal?.aborted) {
+          setStockError(
+            getErrorMessage(requestError, "Inventory could not be loaded."),
+          );
+        }
+      } finally {
+        if (!signal?.aborted) setStockLoading(false);
+      }
+    },
+    [loadStock],
+  );
+
+  function refreshStock() {
+    setStockLoading(true);
+    setStockError("");
+    if (activeTab === "events") {
+      setEventsLoading(true);
+      setEventsError("");
+    }
+    void reloadStock();
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadStock(controller.signal)
+      .then(([resources, items]) => {
+        if (controller.signal.aborted) return;
+        setStockResources(resources);
+        setStockItems(items);
+      })
+      .catch((requestError: unknown) => {
+        if (!controller.signal.aborted) {
+          setStockError(
+            getErrorMessage(requestError, "Inventory could not be loaded."),
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setStockLoading(false);
+      });
+    return () => controller.abort();
+  }, [loadStock]);
+
+  useEffect(() => {
+    if (activeTab !== "loans") return;
+
+    const controller = new AbortController();
+    apiClient.assignments
+      .list({}, controller.signal)
+      .then((requests) => {
+        if (!controller.signal.aborted) setAssignmentRequests(requests);
+      })
+      .catch((requestError: unknown) => {
+        if (!controller.signal.aborted) {
+          setLoansError(
+            getErrorMessage(requestError, "Active loans could not be loaded."),
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoansLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [activeTab, loanReloadKey]);
+
+  useEffect(() => {
+    if (activeTab !== "events" || stockItems === null) return;
+
+    const controller = new AbortController();
+    Promise.all(
+      stockItems[0].map(async (stock) => ({
+        stock,
+        events: await apiClient.items.listEvents(
+          stock.serialiazedStockId,
+          controller.signal,
+        ),
+      })),
+    )
+      .then((eventGroups) => {
+        if (controller.signal.aborted) return;
+        const resourceById = new Map(
+          stockResources.map((resource) => [
+            resource.resourceModelId,
+            resource.name,
+          ]),
+        );
+        const rows = eventGroups.flatMap(({ stock, events }) =>
+          events.map(
+            (resourceEvent): InventoryEvent => ({
+              ...resourceEvent,
+              serializedStockId: stock.serialiazedStockId,
+              serialNumber: stock.serialNumber,
+              resourceModelName:
+                resourceById.get(stock.resourceModelId) ??
+                `Resource ${stock.resourceModelId}`,
+            }),
+          ),
+        )
+          .sort((left, right) =>
+            (right.createdAt ?? "").localeCompare(left.createdAt ?? ""),
+          );
+        setEventHistory(rows);
+      })
+      .catch((requestError: unknown) => {
+        if (!controller.signal.aborted) {
+          setEventsError(
+            getErrorMessage(
+              requestError,
+              "Event history could not be loaded.",
+            ),
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setEventsLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [activeTab, eventReloadKey, stockItems, stockResources]);
+
+  const activeLoans = assignmentRequests.flatMap((request) =>
+    request.assignmentRequestItems.flatMap((item) =>
+      item.status !== "APPROVED"
+        ? []
+        : item.assignmentUnits
+            .filter((unit) => unit.returnedQuantity < unit.allocatedQuantity)
+            .map((unit) => ({ request, item, unit })),
+    ),
+  );
+  const dialogStock =
+    dialog?.mode === "event"
+      ? dialog.stock
+      : dialog?.mode === "return"
+        ? dialog.loan.unit.serialiazedStock
+        : null;
+  const dialogTitle =
+    dialog?.mode === "event"
+      ? dialog.stock.serialNumber
+      : dialog?.mode === "return" && dialog.loan.item.resourceModel.trackingType === "SERIALIZED"
+        ? (dialogStock?.serialNumber ?? `Unit #${dialog.loan.unit.unitId}`)
+        : dialog?.mode === "return"
+          ? "Bulk allocation"
+          : "";
 
   function resetResourceForm() {
     setResourceStep(1);
@@ -206,55 +441,139 @@ export default function InventoryPage() {
     resetResourceForm();
   }
 
-  function openDialog(mode: InventoryDialog["mode"], unitId: string) {
-    setDialog({ mode, unitId });
-    setReturnChoice("working_order");
-    setEventType("breakdown");
+  function openReturnDialog(loan: ActiveLoan) {
+    const committedEvent = committedReturnEvents.current.get(
+      getAssignmentUnitKey(loan),
+    );
+    setDialog({ mode: "return", loan });
+    setReturnChoice(committedEvent?.type ?? "working_order");
+    setReturnQuantity(
+      Math.max(
+        1,
+        loan.unit.allocatedQuantity - loan.unit.returnedQuantity,
+      ),
+    );
+    setReturnEventLogged(committedEvent !== undefined);
+    setDescription(committedEvent?.description ?? "");
+    setError("");
+  }
+
+  function openEventDialog(
+    stock: SerialiazedStock,
+    resourceModelName: string,
+  ) {
+    setDialog({ mode: "event", stock, resourceModelName });
+    setEventType("BREAKDOWN");
     setDescription("");
     setError("");
   }
 
-  function closeDialog() {
+  function closeDialog(discardEventDraft = true) {
+    if (discardEventDraft) eventDraft.resetDraft();
     setDialog(null);
+    setReturnEventLogged(false);
     setError("");
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!dialog) return;
+    if (!dialog || returnSubmitting || eventDraft.isSubmitting) return;
 
-    let saved = false;
-    if (dialog.mode === "return") {
-      saved =
-        returnChoice === "working_order"
-          ? processUnitReturn(dialog.unitId)
-          : processUnitReturn(dialog.unitId, {
-              type: returnChoice,
-              description,
-            });
-    } else {
-      saved = logUnitEvent(dialog.unitId, { type: eventType, description });
-    }
-
-    if (!saved) {
-      setError(
-        dialog.mode === "return"
-          ? "This unit is no longer marked as assigned."
-          : "The event could not be recorded for this unit.",
-      );
+    setError("");
+    if (dialog.mode === "event") {
+      try {
+        await eventDraft.submitEvent({
+          type: eventType,
+          description: description.trim() || undefined,
+          nextState: eventNextState(eventType),
+        });
+        setEventReloadKey((current) => current + 1);
+        refreshStock();
+        closeDialog(false);
+      } catch (submissionError) {
+        setEventReloadKey((current) => current + 1);
+        refreshStock();
+        setError(
+          getErrorMessage(
+            submissionError,
+            "The event could not be recorded.",
+          ),
+        );
+      }
       return;
     }
-    closeDialog();
-  }
 
-  function getLoanForUnit(unit: SerializedUnit) {
-    const request = requests.find((entry) =>
-      entry.items.some((item) => item.assignedUnitIds?.includes(unit.id)),
-    );
-    const item = request?.items.find((entry) =>
-      entry.assignedUnitIds?.includes(unit.id),
-    );
-    return { request, item };
+    const { request, item, unit } = dialog.loan;
+    const trackingType = item.resourceModel.trackingType;
+    const remainingQuantity = unit.allocatedQuantity - unit.returnedQuantity;
+    setReturnSubmitting(true);
+    try {
+      if (trackingType === "SERIALIZED") {
+        const state =
+          returnChoice === "working_order"
+            ? "IN_SERVICE"
+            : eventNextState(returnChoice);
+
+        if (returnChoice !== "working_order" && !returnEventLogged) {
+          if (unit.serializedStockId === null) {
+            throw new Error(
+              "This assignment unit has no serialized stock reference for its event.",
+            );
+          }
+          await eventDraft.submitEvent({
+            type: returnChoice,
+            description: description.trim() || undefined,
+            nextState: state,
+          });
+          committedReturnEvents.current.set(getAssignmentUnitKey(dialog.loan), {
+            type: returnChoice,
+            description: description.trim() || undefined,
+          });
+          setReturnEventLogged(true);
+          setEventReloadKey((current) => current + 1);
+        }
+
+        await apiClient.flow3.returnSerializedUnit(
+          request.ResourceAssignmentRequestId,
+          item.AssignmentRequestItemId,
+          unit.unitId,
+          { state },
+        );
+      } else {
+        if (
+          !Number.isInteger(returnQuantity) ||
+          returnQuantity < 1 ||
+          returnQuantity > remainingQuantity
+        ) {
+          setError(
+            `Enter a whole number from 1 to ${remainingQuantity}.`,
+          );
+          return;
+        }
+        await apiClient.flow3.returnBulkUnit(
+          request.ResourceAssignmentRequestId,
+          item.AssignmentRequestItemId,
+          unit.unitId,
+          { quantityToReturn: returnQuantity },
+        );
+      }
+
+      committedReturnEvents.current.delete(getAssignmentUnitKey(dialog.loan));
+      setLoansLoading(true);
+      setLoanReloadKey((current) => current + 1);
+      refreshStock();
+      closeDialog(false);
+    } catch (submissionError) {
+      setError(
+        getErrorMessage(submissionError, "The return could not be processed."),
+      );
+      setLoansLoading(true);
+      setLoanReloadKey((current) => current + 1);
+      setEventReloadKey((current) => current + 1);
+      refreshStock();
+    } finally {
+      setReturnSubmitting(false);
+    }
   }
 
   return (
@@ -294,7 +613,11 @@ export default function InventoryPage() {
           role="tab"
           aria-selected={activeTab === "loans"}
           aria-controls="loans-panel"
-          onClick={() => setActiveTab("loans")}
+          onClick={() => {
+            setLoansLoading(true);
+            setLoansError("");
+            setActiveTab("loans");
+          }}
         >
           Active loans / returns
           <span className="count-badge">{activeLoans.length}</span>
@@ -306,10 +629,14 @@ export default function InventoryPage() {
           role="tab"
           aria-selected={activeTab === "events"}
           aria-controls="events-panel"
-          onClick={() => setActiveTab("events")}
+          onClick={() => {
+            setEventsLoading(true);
+            setEventsError("");
+            setActiveTab("events");
+          }}
         >
           Event history
-          <span className="count-badge">{events.length}</span>
+          <span className="count-badge">{eventHistory.length}</span>
         </button>
       </div>
 
@@ -320,115 +647,138 @@ export default function InventoryPage() {
           role="tabpanel"
           aria-labelledby="stock-tab"
         >
-          {resourceModels.map((resource) => {
-            if (resource.trackingType === "serialized") {
-              const units = serializedUnits.filter(
-                (unit) => unit.resourceModelId === resource.id,
+          {stockLoading ? (
+            <div className="empty-state">
+              <h2>Loading inventory…</h2>
+            </div>
+          ) : stockError ? (
+            <p className="form-error" role="alert">
+              {stockError}
+            </p>
+          ) : (
+            stockResources.map((resource) => {
+              if (resource.trackingType === "SERIALIZED") {
+                const units = (stockItems?.[0] ?? []).filter(
+                  (unit) => unit.resourceModelId === resource.resourceModelId,
+                );
+                const available = resource.stock.availableUnits;
+
+                return (
+                  <article
+                    className="inventory-card"
+                    key={resource.resourceModelId}
+                  >
+                    <div className="inventory-card-header">
+                      <div>
+                        <span className="tracking-badge serialized">
+                          Serialized
+                        </span>
+                        <h2>{resource.name}</h2>
+                      </div>
+                      <strong>{available} available</strong>
+                    </div>
+                    {resource.stock.isLowStock && (
+                      <div className="low-stock inventory-low">
+                        Low stock: below {resource.lowQuantityThreshold} unit
+                        threshold
+                      </div>
+                    )}
+                    {units.length === 0 ? (
+                      <p className="inventory-empty">No tracked units</p>
+                    ) : (
+                      <div className="unit-list">
+                        {units.map((unit) => (
+                          <div
+                            className="unit-row"
+                            key={unit.serialiazedStockId}
+                          >
+                            <div>
+                              <strong>{unit.serialNumber}</strong>
+                              <span>{unit.location}</span>
+                            </div>
+                            <div className="unit-statuses">
+                              <span
+                                className={`unit-state ${unit.state.toLowerCase()}`}
+                              >
+                                {unit.state.toLowerCase().replace("_", " ")}
+                              </span>
+                              <span
+                                className={
+                                  unit.isAssigned
+                                    ? "assignment-state assigned"
+                                    : "assignment-state"
+                                }
+                              >
+                                {unit.isAssigned ? "Assigned" : "Available"}
+                              </span>
+                              <button
+                                className="button secondary"
+                                type="button"
+                                onClick={() =>
+                                  openEventDialog(unit, resource.name)
+                                }
+                              >
+                                Log event
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                );
+              }
+
+              const stocks = (stockItems?.[1] ?? []).filter(
+                (entry) => entry.resourceModelId === resource.resourceModelId,
               );
-              const available = units.filter(
-                (unit) =>
-                  unit.state === "in_service" && !unit.isAssigned,
-              ).length;
+              const totalQuantity = resource.stock.totalQuantity;
 
               return (
-                <article className="inventory-card" key={resource.id}>
+                <article
+                  className="inventory-card"
+                  key={resource.resourceModelId}
+                >
                   <div className="inventory-card-header">
                     <div>
-                      <span className="tracking-badge serialized">
-                        Serialized
-                      </span>
+                      <span className="tracking-badge bulk">Bulk pieces</span>
                       <h2>{resource.name}</h2>
                     </div>
-                    <strong>{available} available</strong>
+                    <div className="bulk-total">
+                      <strong>{totalQuantity}</strong>
+                      <span>pieces</span>
+                    </div>
                   </div>
-                  {units.length === 0 ? (
-                    <p className="inventory-empty">No tracked units</p>
+                  {resource.stock.isLowStock && (
+                    <div className="low-stock inventory-low">
+                      Low stock: below {resource.lowQuantityThreshold} piece
+                      threshold
+                    </div>
+                  )}
+                  {stocks.length === 0 ? (
+                    <p className="inventory-empty">No tracked stock</p>
                   ) : (
-                    <div className="unit-list">
-                      {units.map((unit) => (
-                        <div className="unit-row" key={unit.id}>
+                    <div className="bulk-stock-list">
+                      {stocks.map((stock) => (
+                        <div
+                          className="bulk-stock-row"
+                          key={stock.bulkStockId}
+                        >
                           <div>
-                            <strong>{unit.serialNumber}</strong>
-                            <span>{unit.location}</span>
+                            <span>{stock.location}</span>
+                            {stock.serialNumber && (
+                              <small>Tag: {stock.serialNumber}</small>
+                            )}
                           </div>
-                          <div className="unit-statuses">
-                            <span className={`unit-state ${unit.state}`}>
-                              {unit.state.replace("_", " ")}
-                            </span>
-                            <span
-                              className={
-                                unit.isAssigned
-                                  ? "assignment-state assigned"
-                                  : "assignment-state"
-                              }
-                            >
-                              {unit.isAssigned ? "Assigned" : "Available"}
-                            </span>
-                            <button
-                              className="text-button inventory-action"
-                              type="button"
-                              onClick={() => openDialog("event", unit.id)}
-                            >
-                              Log event
-                            </button>
-                          </div>
+                          <strong>{stock.quantity} pieces</strong>
                         </div>
                       ))}
                     </div>
                   )}
                 </article>
               );
-            }
-
-            const stocks = bulkStocks.filter(
-              (entry) => entry.resourceModelId === resource.id,
-            );
-            const totalQuantity = stocks.reduce(
-              (total, stock) => total + stock.quantity,
-              0,
-            );
-            const threshold =
-              stocks[0]?.lowQuantityThreshold ?? resource.lowQuantityThreshold;
-            const low = totalQuantity < (threshold ?? 0);
-
-            return (
-              <article className="inventory-card" key={resource.id}>
-                <div className="inventory-card-header">
-                  <div>
-                    <span className="tracking-badge bulk">Bulk pieces</span>
-                    <h2>{resource.name}</h2>
-                  </div>
-                  <div className="bulk-total">
-                    <strong>{totalQuantity}</strong>
-                    <span>pieces</span>
-                  </div>
-                </div>
-                {low && (
-                  <div className="low-stock inventory-low">
-                    Low stock: below {threshold} piece
-                    threshold
-                  </div>
-                )}
-                {stocks.length === 0 ? (
-                  <p className="inventory-empty">No tracked stock</p>
-                ) : (
-                  <div className="bulk-stock-list">
-                    {stocks.map((stock) => (
-                      <div className="bulk-stock-row" key={stock.id}>
-                        <div>
-                          <span>{stock.location}</span>
-                          {stock.serialNumber && (
-                            <small>Tag: {stock.serialNumber}</small>
-                          )}
-                        </div>
-                        <strong>{stock.quantity} pieces</strong>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </article>
-            );
-          })}
+            })
+          )}
         </section>
       )}
 
@@ -439,59 +789,72 @@ export default function InventoryPage() {
           role="tabpanel"
           aria-labelledby="loans-tab"
         >
-          {activeLoans.length === 0 ? (
+          {loansLoading ? (
+            <div className="empty-state">
+              <h2>Loading active loans…</h2>
+            </div>
+          ) : loansError ? (
+            <p className="form-error" role="alert">
+              {loansError}
+            </p>
+          ) : activeLoans.length === 0 ? (
             <div className="empty-state">
               <h2>No active loans</h2>
-              <p>Assigned serialized units will appear here.</p>
+              <p>Approved items with units still to return will appear here.</p>
             </div>
           ) : (
-            activeLoans.map((unit) => {
-              const { request } = getLoanForUnit(unit);
-              const resource = resourceModels.find(
-                (entry) => entry.id === unit.resourceModelId,
-              );
+            activeLoans.map(({ request, item, unit }) => {
+              const remainingQuantity =
+                unit.allocatedQuantity - unit.returnedQuantity;
+              const serializedStock = unit.serialiazedStock;
               return (
-                <article className="loan-card" key={unit.id}>
+                <article
+                  className="loan-card"
+                  key={`${request.ResourceAssignmentRequestId}-${item.AssignmentRequestItemId}-${unit.unitId}`}
+                >
                   <div className="loan-card-main">
                     <div>
-                      <p className="eyebrow">{resource?.name ?? "Equipment"}</p>
-                      <h2>{unit.serialNumber}</h2>
-                      <p>{unit.location}</p>
+                      <p className="eyebrow">{item.resourceModel.name}</p>
+                      <h2>
+                        {serializedStock?.serialNumber ??
+                          `Assignment unit #${unit.unitId}`}
+                      </h2>
+                      <p>
+                        {serializedStock?.location ?? request.location}
+                      </p>
+                      <p>
+                        {remainingQuantity}{" "}
+                        {item.resourceModel.trackingType === "BULK"
+                          ? "pieces remaining"
+                          : "unit remaining"}
+                      </p>
                     </div>
                     <button
                       className="button primary"
                       type="button"
-                      onClick={() => openDialog("return", unit.id)}
+                      onClick={() =>
+                        openReturnDialog({ request, item, unit })
+                      }
                     >
-                      Return unit
+                      Record return
                     </button>
                   </div>
-                  {request ? (
-                    <div className="loan-meta">
+                  <div className="loan-meta">
+                    <span>
+                      Request:{" "}
+                      <strong>{request.ResourceAssignmentRequestId}</strong>
+                    </span>
+                    <span>
+                      Borrower: <strong>User {request.userId}</strong>
+                    </span>
+                    {request.returnDate && (
                       <span>
-                        Request: <strong>{request.id}</strong>
+                        Due:{" "}
+                        {new Date(request.returnDate).toLocaleDateString()}
                       </span>
-                      <span>
-                        Borrower:{" "}
-                        <strong>
-                          {request.requesterName ?? request.userId}
-                        </strong>
-                      </span>
-                      {request.requesterEmail && (
-                        <span>{request.requesterEmail}</span>
-                      )}
-                      {request.returnDate && (
-                        <span>
-                          Due:{" "}
-                          {new Date(request.returnDate).toLocaleDateString()}
-                        </span>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="inventory-empty">
-                      No linked request details are available for this unit.
-                    </p>
-                  )}
+                    )}
+                    <span>Purpose: {request.purpose}</span>
+                  </div>
                 </article>
               );
             })
@@ -506,7 +869,15 @@ export default function InventoryPage() {
           role="tabpanel"
           aria-labelledby="events-tab"
         >
-          {events.length === 0 ? (
+          {eventsLoading && !stockError ? (
+            <div className="empty-state">
+              <h2>Loading event history…</h2>
+            </div>
+          ) : eventsError || stockError ? (
+            <p className="form-error" role="alert">
+              {eventsError || stockError}
+            </p>
+          ) : eventHistory.length === 0 ? (
             <div className="empty-state">
               <h2>No equipment events yet</h2>
               <p>
@@ -515,20 +886,28 @@ export default function InventoryPage() {
               </p>
             </div>
           ) : (
-            events.map((event) => (
-              <article className="event-card" key={event.id}>
+            eventHistory.map((event, index) => (
+              <article
+                className="event-card"
+                key={`${event.serializedStockId}-${event.eventId ?? event.idempotencyKey ?? event.createdAt ?? index}`}
+              >
                 <div className="event-card-heading">
                   <div>
                     <p className="eyebrow">{event.resourceModelName}</p>
                     <h2>{formatEventType(event.type)}</h2>
                   </div>
                   <time dateTime={event.createdAt}>
-                    {new Date(event.createdAt).toLocaleString()}
+                    {event.createdAt
+                      ? new Date(event.createdAt).toLocaleString()
+                      : "Date unavailable"}
                   </time>
                 </div>
                 <div className="event-meta">
                   <span>Unit: {event.serialNumber}</span>
-                  <span>Logged by: {event.loggedByName ?? event.loggedByUserId}</span>
+                  <span>
+                    Logged by:{" "}
+                    {event.userId === undefined ? "Unknown" : `User ${event.userId}`}
+                  </span>
                 </div>
                 {event.description && (
                   <p className="event-description">{event.description}</p>
@@ -539,13 +918,14 @@ export default function InventoryPage() {
         </section>
       )}
 
-      {dialog && selectedUnit && (
+      {dialog && (
         <>
           <button
             className="sheet-backdrop"
             type="button"
             aria-label="Close equipment action"
-            onClick={closeDialog}
+            onClick={() => closeDialog()}
+            disabled={returnSubmitting || eventDraft.isSubmitting}
           />
           <aside
             className="bundle-sheet inventory-dialog"
@@ -555,40 +935,72 @@ export default function InventoryPage() {
           >
             <div className="sheet-header">
               <div>
-                <p className="eyebrow">{selectedUnit.serialNumber}</p>
+                <p className="eyebrow">{dialogTitle}</p>
                 <h2 id="inventory-dialog-title">
-                  {dialog.mode === "return" ? "Process return" : "Log equipment event"}
+                  {dialog.mode === "return"
+                    ? "Process return"
+                    : "Log equipment event"}
                 </h2>
               </div>
               <button
                 className="icon-button"
                 type="button"
                 aria-label="Close"
-                onClick={closeDialog}
+                onClick={() => closeDialog()}
+                disabled={returnSubmitting || eventDraft.isSubmitting}
               >
                 x
               </button>
             </div>
             <form className="inventory-dialog-form" onSubmit={handleSubmit}>
               <p className="inventory-dialog-location">
-                {resourceModels.find(
-                  (resource) => resource.id === selectedUnit.resourceModelId,
-                )?.name}{" "}
-                · {selectedUnit.location}
+                {dialog.mode === "event"
+                  ? dialog.resourceModelName
+                  : dialog.loan.item.resourceModel.name}
+                {" · "}
+                {dialogStock?.location ??
+                  (dialog.mode === "return"
+                    ? dialog.loan.request.location
+                    : "")}
               </p>
-              {dialog.mode === "return" ? (
+              {dialog.mode === "return" &&
+              dialog.loan.item.resourceModel.trackingType === "BULK" ? (
+                <label>
+                  Pieces to return
+                  <input
+                    type="number"
+                    min={1}
+                    max={
+                      dialog.loan.unit.allocatedQuantity -
+                      dialog.loan.unit.returnedQuantity
+                    }
+                    step={1}
+                    value={returnQuantity}
+                    onChange={(changeEvent) =>
+                      setReturnQuantity(Number(changeEvent.target.value))
+                    }
+                    disabled={returnSubmitting}
+                  />
+                </label>
+              ) : dialog.mode === "return" ? (
                 <label>
                   Return condition
                   <select
                     value={returnChoice}
-                    onChange={(event) =>
-                      setReturnChoice(event.target.value as ReturnChoice)
+                    onChange={(changeEvent) =>
+                      setReturnChoice(changeEvent.target.value as ReturnChoice)
+                    }
+                    disabled={
+                      eventDraft.error !== null ||
+                      eventDraft.isSubmitting ||
+                      returnSubmitting ||
+                      returnEventLogged
                     }
                   >
                     <option value="working_order">Working order</option>
-                    <option value="breakdown">Breakdown</option>
-                    <option value="repair">Repair completed</option>
-                    <option value="preventive_maintenance">
+                    <option value="BREAKDOWN">Breakdown</option>
+                    <option value="REPAIR">Repair completed</option>
+                    <option value="PREVENTIVE_MAINTENANCE">
                       Preventive maintenance
                     </option>
                   </select>
@@ -598,40 +1010,98 @@ export default function InventoryPage() {
                   Event type
                   <select
                     value={eventType}
-                    onChange={(event) =>
-                      setEventType(event.target.value as ResourceEventType)
+                    onChange={(changeEvent) =>
+                      setEventType(changeEvent.target.value as ResourceEventType)
+                    }
+                    disabled={
+                      eventDraft.error !== null || eventDraft.isSubmitting
                     }
                   >
-                    <option value="breakdown">Breakdown</option>
-                    <option value="repair">Repair</option>
-                    <option value="preventive_maintenance">
+                    <option value="BREAKDOWN">Breakdown</option>
+                    <option value="REPAIR">Repair</option>
+                    <option value="PREVENTIVE_MAINTENANCE">
                       Preventive maintenance
                     </option>
                   </select>
                 </label>
               )}
               {(dialog.mode === "event" ||
-                returnChoice !== "working_order") && (
+                (dialog.mode === "return" &&
+                  dialog.loan.item.resourceModel.trackingType ===
+                    "SERIALIZED" &&
+                  returnChoice !== "working_order")) && (
                 <label>
                   Description <span className="optional-label">(optional)</span>
                   <textarea
                     value={description}
-                    onChange={(event) => setDescription(event.target.value)}
+                    onChange={(changeEvent) =>
+                      setDescription(changeEvent.target.value)
+                    }
                     placeholder="Add event details if helpful"
+                    disabled={
+                      eventDraft.error !== null ||
+                      eventDraft.isSubmitting ||
+                      returnSubmitting ||
+                      returnEventLogged
+                    }
                   />
                 </label>
               )}
-              {error && <p className="form-error">{error}</p>}
+              {dialog.mode === "return" && returnEventLogged && (
+                <p className="inventory-empty" role="status">
+                  The event is already recorded. Retrying will only retry the
+                  return.
+                </p>
+              )}
+              {error && (
+                <p className="form-error" role="alert">
+                  {error}
+                </p>
+              )}
+              {eventDraft.error !== null && (
+                <div className="form-error" role="alert">
+                  <p>
+                    {getErrorMessage(
+                      eventDraft.error,
+                      "The event submission failed. Retry with the same details or discard the draft.",
+                    )}
+                  </p>
+                  <button
+                    className="button secondary"
+                    type="button"
+                    onClick={() => {
+                      eventDraft.resetDraft();
+                      setReturnEventLogged(false);
+                      setError("");
+                    }}
+                  >
+                    Discard event and edit
+                  </button>
+                </div>
+              )}
               <div className="inventory-dialog-actions">
                 <button
                   className="button secondary"
                   type="button"
-                  onClick={closeDialog}
+                  onClick={() => closeDialog()}
+                  disabled={returnSubmitting || eventDraft.isSubmitting}
                 >
                   Cancel
                 </button>
-                <button className="button primary" type="submit">
-                  {dialog.mode === "return" ? "Confirm return" : "Save event"}
+                <button
+                  className="button primary"
+                  type="submit"
+                  disabled={returnSubmitting || eventDraft.isSubmitting}
+                >
+                  {returnSubmitting
+                    ? "Processing…"
+                    : eventDraft.isSubmitting
+                      ? "Saving event…"
+                      : dialog.mode === "return"
+                        ? "Confirm return"
+                        : eventDraft.error !== null
+                          ? "Retry event"
+                          : "Save event"}
                 </button>
               </div>
             </form>
