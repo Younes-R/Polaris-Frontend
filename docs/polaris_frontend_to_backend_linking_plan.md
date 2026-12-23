@@ -137,7 +137,7 @@ src/
 - [x] Returning a working `SERIALIZED` unit clears `isAssigned` and sets `state = IN_SERVICE`.
 - [x] Returning a damaged unit clears `isAssigned` and keeps it out of fulfillment (`OUT_OF_SERVICE` or `IN_MAINTENANCE`).
 - [x] Partial `BULK` return increments `BulkStock.quantity` without closing the unit until `fullyReturned === true`.
-- [ ] Logging an event with `useResourceEventDraft` sends `Idempotency-Key` and handles `replayed: true` without duplicating UI rows.
+- [x] Logging an event with `useResourceEventDraft` sends `Idempotency-Key` and handles `replayed: true` without duplicating UI rows.
 
 ---
 
@@ -195,6 +195,6 @@ src/
 
 ## 7. Final Cleanup Checklist
 
-- [ ] Run `npm run build` / `tsc --noEmit` — zero TypeScript or Next.js build errors.
-- [ ] Verify no mock data arrays are still imported by `/catalog`, `/my-requests`, `/requests`, `/inventory`, or `/acquisitions`.
-- [ ] Update `build-plan.md` Progress & Change Log once all 5 phases pass manual verification.
+- [x] Run `npm run build` / `tsc --noEmit` — zero TypeScript or Next.js build errors.
+- [x] Verify no mock data arrays are still imported by `/catalog`, `/my-requests`, `/requests`, `/inventory`, or `/acquisitions`.
+- [x] Update `build-plan.md` Progress & Change Log once all 5 phases pass manual verification.

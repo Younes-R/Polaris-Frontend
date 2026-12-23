@@ -221,11 +221,11 @@ you can check `docs/Polaris-Relational Model v2.drawio.xml` for the full relatio
 
 ### Completed
 
-- [x] Built Flow 1 (`/catalog`, bundle drawer, and `/my-requests`) with realistic mock catalog and request data, persisted local mock state, filtering, quantities, submission, and request history.
-- [x] Built Flow 2 (`/requests` and `/inventory`) with request queue filtering, per-line approve/refuse decisions, serialized unit selection, bulk quantity fulfillment, stock updates, read-only finalized requests, and cross-route persistence.
-- [x] Built Flow 3 (`/inventory` active loans/returns and event history) with working-order returns, return-time events, standalone equipment events, persisted unit state, and request views reflecting returned units.
-- [x] Built Flow 4 (`/acquisitions` and `/inventory`) with a three-step acquisition form for existing/new models, serial-unit and bulk-kit rows, duplicate-tag warnings, and persisted inventory restocking.
-- [x] Built the Supplementary Flow (`/inventory` new-resource onboarding) with optional initial stock creation and a shared batch-row input for acquisitions and existing on-hand stock.
+- [x] Built and backend-integrated Flow 1 (`/catalog`, bundle drawer, and `/my-requests`) with live catalog and request APIs, persisted client-side bundle drafts, filtering, quantity management, submission, and request history.
+- [x] Built and backend-integrated Flow 2 (`/requests` and `/inventory`) with live request review, serialized/bulk fulfillment, stock refreshes, and read-only finalized requests.
+- [x] Built and backend-integrated Flow 3 (`/inventory` active loans/returns and event history) with AssignmentUnit returns, serialized/bulk return handling, and idempotent resource events/history.
+- [x] Built and backend-integrated Flow 4 (`/acquisitions` and `/inventory`) with live acquisition history and atomic acquisition/restocking submission for existing or new models.
+- [x] Built and backend-integrated the Supplementary Flow (`/inventory` new-resource onboarding) with optional atomic initial-stock creation and shared batch-row input.
 
 ### In Progress
 
@@ -239,6 +239,7 @@ you can check `docs/Polaris-Relational Model v2.drawio.xml` for the full relatio
 
 - Resolved Flow 2 review feedback: catalog additions show confirmation and reset the quantity input; short fulfillment sets the request to `partially_approved`; `/my-requests` shows status only at the bundle level.
 - Flow 3 event states: breakdown sets a unit to `out_of_service`, preventive maintenance sets it to `in_maintenance`, and repair or a working-order return sets it to `in_service`.
+- Completed manual verification of backend integration Phases 1–5, including event idempotency replay handling.
 
 # 6. Reviews
 
