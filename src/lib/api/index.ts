@@ -1,4 +1,5 @@
 import { createHttpClient } from "./http";
+import { createAcquisitionsClient } from "./acquisitions.client";
 import { createAssignmentsClient } from "./assignments.client";
 import { createFlow3Client } from "./flow3.client";
 import { createItemsClient } from "./items.client";
@@ -10,6 +11,8 @@ export type {
   HttpClientConfig,
   RequestOptions,
 } from "./http";
+export { createAcquisitionsClient } from "./acquisitions.client";
+export type { AcquisitionsClient } from "./acquisitions.client";
 export { createAssignmentsClient } from "./assignments.client";
 export type { AssignmentRequestQuery, AssignmentsClient } from "./assignments.client";
 export { createFlow3Client } from "./flow3.client";
@@ -26,6 +29,7 @@ const request = createHttpClient({
 
 export const apiClient = {
   request,
+  acquisitions: createAcquisitionsClient(request),
   resources: createResourcesClient(request),
   assignments: createAssignmentsClient(request),
   flow3: createFlow3Client(request),

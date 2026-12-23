@@ -178,8 +178,8 @@ type CreateAcquisitionBaseDto = {
   supplier: string;
   acquisitionDate: string;
   defaultLocation: string;
-  serializedItems?: [SerializedAcquisitionItemDto, ...SerializedAcquisitionItemDto[]];
-  bulkKits?: [BulkAcquisitionKitDto, ...BulkAcquisitionKitDto[]];
+  serializedItems?: SerializedAcquisitionItemDto[];
+  bulkKits?: BulkAcquisitionKitDto[];
 };
 
 export type CreateAcquisitionDto = CreateAcquisitionBaseDto &
@@ -187,6 +187,16 @@ export type CreateAcquisitionDto = CreateAcquisitionBaseDto &
     | { resourceModelId: number; newModel?: never }
     | { resourceModelId?: never; newModel: NewResourceModelDto }
   );
+
+export type AcquisitionResponse = {
+  supplier: string;
+  acquisitionDate: string;
+  createdAt: string;
+  resourceModel: Pick<
+    ResourceModelResponse,
+    "resourceModelId" | "name" | "trackingType"
+  >;
+};
 
 export type ResourceModelResponse = {
   resourceModelId: number;
