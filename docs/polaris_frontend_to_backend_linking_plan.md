@@ -162,10 +162,10 @@ src/
 
 ### Stop & Verify — Phase 4
 
-- [ ] `/acquisitions` hydrates from `GET /acquisitions`.
-- [ ] Creating an acquisition for an **existing** model updates stock counts on `/inventory`.
-- [ ] Creating an acquisition for a **new** model creates the model, acquisition, and stock rows atomically.
-- [ ] Mismatched payload errors (`400`) show inline feedback without corrupting state.
+- [x] `/acquisitions` hydrates from `GET /acquisitions`.
+- [x] Creating an acquisition for an **existing** model updates stock counts on `/inventory`.
+- [x] Creating an acquisition for a **new** model creates the model, acquisition, and stock rows atomically.
+- [x] Mismatched payload errors (`400`) show inline feedback without corrupting state.
 
 ---
 

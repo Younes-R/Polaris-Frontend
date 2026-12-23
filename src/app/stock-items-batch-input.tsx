@@ -10,6 +10,7 @@ type StockItemsBatchInputProps = {
   bulkKitRows: BulkKitRowInput[];
   defaultLocation?: string;
   existingSerials: string[];
+  requireBulkSerialNumber?: boolean;
   onSerializedRowsChange: (rows: SerializedStockRowInput[]) => void;
   onBulkKitRowsChange: (rows: BulkKitRowInput[]) => void;
 };
@@ -20,6 +21,7 @@ export function StockItemsBatchInput({
   bulkKitRows,
   defaultLocation,
   existingSerials,
+  requireBulkSerialNumber = false,
   onSerializedRowsChange,
   onBulkKitRowsChange,
 }: StockItemsBatchInputProps) {
@@ -118,8 +120,14 @@ export function StockItemsBatchInput({
             />
           </label>
           <label className="acquisition-field">
-            Serial tag (optional)
+            Serial tag{" "}
+            {requireBulkSerialNumber ? (
+              <span aria-hidden="true">*</span>
+            ) : (
+              "(optional)"
+            )}
             <input
+              required={requireBulkSerialNumber}
               value={row.serialNumber ?? ""}
               onChange={(event) =>
                 onBulkKitRowsChange(

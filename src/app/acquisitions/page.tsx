@@ -1,16 +1,22 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { usePolarisStore } from "../polaris-store";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  apiClient,
+  type AcquisitionResponse,
+  type CreateAcquisitionDto,
+  type ItemsResponse,
+  type ResourceWithStockResponse,
+  type TrackingType as ApiTrackingType,
+} from "@/lib/api";
 import { StockItemsBatchInput } from "../stock-items-batch-input";
 import type {
-  AcquisitionFormState,
   BulkKitRowInput,
   NewResourceModelInput,
   SerializedStockRowInput,
 } from "../polaris-types";
 
-type ModelMode = AcquisitionFormState["modelMode"];
+type ModelMode = "existing" | "new";
 
 const emptySerializedRow = (): SerializedStockRowInput => ({
   serialNumber: "",
@@ -22,24 +28,52 @@ const emptyBulkRow = (): BulkKitRowInput => ({
   numberOfPieces: 1500,
 });
 
+function toFormTrackingType(trackingType: ApiTrackingType) {
+  return trackingType === "SERIALIZED" ? "serialized" : "bulk";
+}
+
+function toApiTrackingType(
+  trackingType: NewResourceModelInput["trackingType"],
+): ApiTrackingType {
+  return trackingType === "serialized" ? "SERIALIZED" : "BULK";
+}
+
+function getErrorMessage(error: unknown) {
+  return error instanceof Error
+    ? error.message
+    : "The request could not be completed.";
+}
+
+function formatDate(dateValue: string) {
+  const date = new Date(
+    /^\d{4}-\d{2}-\d{2}$/.test(dateValue)
+      ? `${dateValue}T00:00:00`
+      : dateValue,
+  );
+  return Number.isNaN(date.getTime())
+    ? dateValue
+    : date.toLocaleDateString();
+}
+
 export default function AcquisitionsPage() {
-  const {
-    acquisitions,
-    resourceModels,
-    serializedUnits,
-    bulkStocks,
-    registerAcquisition,
-  } = usePolarisStore();
+  const [acquisitions, setAcquisitions] = useState<AcquisitionResponse[]>([]);
+  const [resourceModels, setResourceModels] = useState<
+    ResourceWithStockResponse[]
+  >([]);
+  const [stockItems, setStockItems] = useState<ItemsResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [step, setStep] = useState(1);
   const [modelMode, setModelMode] = useState<ModelMode>("existing");
-  const [resourceModelId, setResourceModelId] = useState(
-    resourceModels[0]?.id ?? "",
-  );
+  const [resourceModelId, setResourceModelId] = useState("");
   const [newModel, setNewModel] = useState<NewResourceModelInput>({
     name: "",
     description: "",
     trackingType: "serialized",
+    lowQuantityThreshold: 0,
   });
   const [supplier, setSupplier] = useState("");
   const [acquisitionDate, setAcquisitionDate] = useState("");
@@ -55,20 +89,63 @@ export default function AcquisitionsPage() {
   const [success, setSuccess] = useState("");
 
   const existingModel = resourceModels.find(
-    (model) => model.id === resourceModelId,
+    (model) => String(model.resourceModelId) === resourceModelId,
   );
   const trackingType =
     modelMode === "existing"
-      ? existingModel?.trackingType
+      ? existingModel
+        ? toFormTrackingType(existingModel.trackingType)
+        : undefined
       : newModel.trackingType;
+
+  const loadData = useCallback(
+    (signal?: AbortSignal) =>
+      Promise.all([
+        apiClient.acquisitions.list(signal),
+        apiClient.resources.listWithStock(signal),
+        apiClient.items.list(signal),
+      ]),
+    [],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadData(controller.signal)
+      .then(([loadedAcquisitions, loadedResources, loadedItems]) => {
+        if (controller.signal.aborted) return;
+        setAcquisitions(loadedAcquisitions);
+        setResourceModels(loadedResources);
+        setStockItems(loadedItems);
+        setResourceModelId((current) =>
+          current || String(loadedResources[0]?.resourceModelId ?? ""),
+        );
+      })
+      .catch((requestError: unknown) => {
+        if (!controller.signal.aborted) {
+          setLoadError(getErrorMessage(requestError));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+    return () => controller.abort();
+  }, [loadData, reloadKey]);
+
+  function reloadData() {
+    setLoadError("");
+    setIsLoading(true);
+    setReloadKey((current) => current + 1);
+  }
+
   function resetForm() {
     setStep(1);
     setModelMode("existing");
-    setResourceModelId(resourceModels[0]?.id ?? "");
+    setResourceModelId(String(resourceModels[0]?.resourceModelId ?? ""));
     setNewModel({
       name: "",
       description: "",
       trackingType: "serialized",
+      lowQuantityThreshold: 0,
     });
     setSupplier("");
     setAcquisitionDate("");
@@ -81,6 +158,7 @@ export default function AcquisitionsPage() {
 
   function openForm() {
     resetForm();
+    setSuccess("");
     setDialogOpen(true);
   }
 
@@ -115,19 +193,28 @@ export default function AcquisitionsPage() {
       setError("Choose a resource model to continue.");
       return;
     }
-    if (
-      modelMode === "new" &&
-      !newModel.name.trim()
-    ) {
-      setError("Enter a name for the new resource model.");
-      return;
+    if (modelMode === "new") {
+      const threshold = newModel.lowQuantityThreshold;
+      if (
+        !newModel.name.trim() ||
+        !newModel.description?.trim() ||
+        threshold === undefined ||
+        !Number.isInteger(threshold) ||
+        threshold < 0
+      ) {
+        setError(
+          "Enter a name, description, and non-negative whole-number threshold for the new model.",
+        );
+        return;
+      }
     }
     setError("");
     setStep(3);
   }
 
-  function handleSave(event: FormEvent<HTMLFormElement>) {
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting) return;
     setError("");
 
     if (!trackingType) {
@@ -146,47 +233,123 @@ export default function AcquisitionsPage() {
     }
     if (
       trackingType === "serialized" &&
-      serializedRows.some((row) => !row.serialNumber.trim())
+      (serializedRows.length !== quantity ||
+        serializedRows.some((row) => !row.serialNumber.trim()))
     ) {
       setError("Enter a serial number for every serialized unit.");
       return;
     }
     if (
       trackingType === "bulk" &&
-      bulkKitRows.some(
-        (row) =>
-          !Number.isInteger(row.numberOfPieces) || row.numberOfPieces < 1,
-      )
+      (bulkKitRows.length !== quantity ||
+        bulkKitRows.some(
+          (row) =>
+            !row.serialNumber?.trim() ||
+            !Number.isInteger(row.numberOfPieces) ||
+            row.numberOfPieces < 1,
+        ))
     ) {
-      setError("Every kit or box must have a positive whole-piece count.");
+      setError(
+        "Enter a serial tag and positive whole-piece count for every bulk kit or box.",
+      );
       return;
     }
 
-    const form: AcquisitionFormState = {
-      modelMode,
-      resourceModelId:
-        modelMode === "existing" ? resourceModelId : undefined,
-      newModel: modelMode === "new" ? newModel : undefined,
-      supplier,
+    const base = {
+      supplier: supplier.trim(),
       acquisitionDate,
-      defaultLocation,
-      quantity,
-      serializedRows,
-      bulkKitRows,
+      defaultLocation: defaultLocation.trim(),
     };
-    const acquisition = registerAcquisition(form);
-    if (!acquisition) {
-      setError("The acquisition could not be saved. Check the entered details.");
-      return;
+    const apiTrackingType = toApiTrackingType(trackingType);
+    let body: CreateAcquisitionDto;
+
+    if (modelMode === "existing") {
+      const selectedResourceModelId = Number(resourceModelId);
+      if (
+        !Number.isInteger(selectedResourceModelId) ||
+        selectedResourceModelId < 1
+      ) {
+        setError("Choose a valid resource model.");
+        return;
+      }
+      body =
+        trackingType === "serialized"
+          ? {
+              ...base,
+              resourceModelId: selectedResourceModelId,
+              serializedItems: serializedRows.map((row) => ({
+                serialNumber: row.serialNumber.trim(),
+                location: row.location?.trim() || undefined,
+              })),
+            }
+          : {
+              ...base,
+              resourceModelId: selectedResourceModelId,
+              bulkKits: bulkKitRows.map((row) => ({
+                serialNumber: row.serialNumber?.trim() ?? "",
+                numberOfPieces: row.numberOfPieces,
+              })),
+            };
+    } else {
+      const threshold = newModel.lowQuantityThreshold;
+      if (
+        threshold === undefined ||
+        !Number.isInteger(threshold) ||
+        threshold < 0
+      ) {
+        setError("Enter a non-negative whole-number stock threshold.");
+        return;
+      }
+      const model = {
+        name: newModel.name.trim(),
+        description: newModel.description?.trim() ?? "",
+        trackingType: apiTrackingType,
+        lowQuantityThreshold: threshold,
+      };
+      body =
+        trackingType === "serialized"
+          ? {
+              ...base,
+              newModel: model,
+              serializedItems: serializedRows.map((row) => ({
+                serialNumber: row.serialNumber.trim(),
+                location: row.location?.trim() || undefined,
+              })),
+            }
+          : {
+              ...base,
+              newModel: model,
+              bulkKits: bulkKitRows.map((row) => ({
+                serialNumber: row.serialNumber?.trim() ?? "",
+                numberOfPieces: row.numberOfPieces,
+              })),
+            };
     }
 
+    const modelName =
+      modelMode === "existing"
+        ? existingModel?.name ?? "resource"
+        : newModel.name.trim();
+    const totalPieces = bulkKitRows.reduce(
+      (total, row) => total + row.numberOfPieces,
+      0,
+    );
     const addedUnits =
       trackingType === "serialized"
         ? `${quantity} serialized ${quantity === 1 ? "unit" : "units"}`
-        : `${quantity} ${quantity === 1 ? "kit" : "kits"} (${acquisition.totalPiecesAdded} pieces)`;
-    setSuccess(`${addedUnits} added for ${acquisition.resourceModelName}.`);
-    setDialogOpen(false);
-    resetForm();
+        : `${quantity} ${quantity === 1 ? "kit" : "kits"} (${totalPieces} pieces)`;
+    setIsSubmitting(true);
+    try {
+      await apiClient.acquisitions.create(body);
+      setSuccess(`${addedUnits} added for ${modelName}.`);
+      setDialogOpen(false);
+      resetForm();
+      reloadData();
+    } catch (submissionError) {
+      setError(getErrorMessage(submissionError));
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -196,7 +359,12 @@ export default function AcquisitionsPage() {
           <p className="eyebrow">Lab operations</p>
           <h1>Acquisitions</h1>
         </div>
-        <button className="button primary" type="button" onClick={openForm}>
+        <button
+          className="button primary"
+          type="button"
+          onClick={openForm}
+          disabled={isSubmitting}
+        >
           Register new acquisition
         </button>
       </div>
@@ -207,7 +375,20 @@ export default function AcquisitionsPage() {
         </p>
       )}
 
-      {acquisitions.length === 0 ? (
+      {loadError && (
+        <div className="form-error" role="alert">
+          <p>{loadError}</p>
+          <button className="button secondary" type="button" onClick={reloadData}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {isLoading && acquisitions.length === 0 ? (
+        <div className="empty-state" role="status">
+          <h2>Loading acquisitions…</h2>
+        </div>
+      ) : acquisitions.length === 0 && !loadError ? (
         <div className="empty-state">
           <h2>No acquisitions recorded</h2>
           <p>Register incoming equipment or materials to update inventory.</p>
@@ -215,44 +396,43 @@ export default function AcquisitionsPage() {
             Register new acquisition
           </button>
         </div>
-      ) : (
+      ) : acquisitions.length > 0 ? (
         <div className="acquisition-list">
-          {acquisitions.map((acquisition) => (
-            <article className="acquisition-card" key={acquisition.id}>
-              <div className="acquisition-card-header">
-                <div>
-                  <p className="request-id">{acquisition.id}</p>
-                  <h2>{acquisition.resourceModelName}</h2>
+          {acquisitions.map((acquisition, index) => {
+            const trackingType = toFormTrackingType(
+              acquisition.resourceModel.trackingType,
+            );
+            return (
+              <article
+                className="acquisition-card"
+                key={`${acquisition.createdAt}-${acquisition.resourceModel.resourceModelId}-${index}`}
+              >
+                <div className="acquisition-card-header">
+                  <div>
+                    <p className="request-id">Acquisition</p>
+                    <h2>{acquisition.resourceModel.name}</h2>
+                  </div>
+                  <span className={`tracking-badge ${trackingType}`}>
+                    {trackingType}
+                  </span>
                 </div>
-                <span className={`tracking-badge ${acquisition.trackingType}`}>
-                  {acquisition.trackingType}
-                </span>
-              </div>
-              <div className="acquisition-details">
-                <span>
-                  Supplier: <strong>{acquisition.supplier}</strong>
-                </span>
-                <span>
-                  Acquired:{" "}
-                  <strong>
-                    {new Date(
-                      `${acquisition.acquisitionDate}T00:00:00`,
-                    ).toLocaleDateString()}
-                  </strong>
-                </span>
-                <span>
-                  Location: <strong>{acquisition.defaultLocation}</strong>
-                </span>
-                <span>
-                  {acquisition.trackingType === "serialized"
-                    ? `${acquisition.quantity} ${acquisition.quantity === 1 ? "unit" : "units"}`
-                    : `${acquisition.quantity} ${acquisition.quantity === 1 ? "kit" : "kits"} · ${acquisition.totalPiecesAdded} pieces`}
-                </span>
-              </div>
-            </article>
-          ))}
+                <div className="acquisition-details">
+                  <span>
+                    Supplier: <strong>{acquisition.supplier}</strong>
+                  </span>
+                  <span>
+                    Acquired:{" "}
+                    <strong>{formatDate(acquisition.acquisitionDate)}</strong>
+                  </span>
+                  <span>
+                    Recorded: <strong>{formatDate(acquisition.createdAt)}</strong>
+                  </span>
+                </div>
+              </article>
+            );
+          })}
         </div>
-      )}
+      ) : null}
 
       {dialogOpen && (
         <>
@@ -261,6 +441,7 @@ export default function AcquisitionsPage() {
             type="button"
             aria-label="Close acquisition form"
             onClick={closeForm}
+            disabled={isSubmitting}
           />
           <aside
             className="bundle-sheet acquisition-sheet"
@@ -280,6 +461,7 @@ export default function AcquisitionsPage() {
                 type="button"
                 aria-label="Close"
                 onClick={closeForm}
+                disabled={isSubmitting}
               >
                 x
               </button>
@@ -352,7 +534,10 @@ export default function AcquisitionsPage() {
                       >
                         <option value="">Select a model</option>
                         {resourceModels.map((model) => (
-                          <option key={model.id} value={model.id}>
+                          <option
+                            key={model.resourceModelId}
+                            value={String(model.resourceModelId)}
+                          >
                             {model.name}
                           </option>
                         ))}
@@ -360,8 +545,10 @@ export default function AcquisitionsPage() {
                     </label>
                     {existingModel && (
                       <div className="selected-model-summary">
-                        <span className={`tracking-badge ${existingModel.trackingType}`}>
-                          {existingModel.trackingType}
+                        <span
+                          className={`tracking-badge ${toFormTrackingType(existingModel.trackingType)}`}
+                        >
+                          {toFormTrackingType(existingModel.trackingType)}
                         </span>
                         <p>{existingModel.description}</p>
                       </div>
@@ -384,8 +571,9 @@ export default function AcquisitionsPage() {
                       />
                     </label>
                     <label className="acquisition-field">
-                      Description
+                      Description <span aria-hidden="true">*</span>
                       <textarea
+                        required
                         value={newModel.description ?? ""}
                         onChange={(event) =>
                           setNewModel((current) => ({
@@ -393,21 +581,7 @@ export default function AcquisitionsPage() {
                             description: event.target.value,
                           }))
                         }
-                        placeholder="Optional description"
-                      />
-                    </label>
-                    <label className="acquisition-field">
-                      Image URL (optional)
-                      <input
-                        type="url"
-                        value={newModel.image ?? ""}
-                        onChange={(event) =>
-                          setNewModel((current) => ({
-                            ...current,
-                            image: event.target.value,
-                          }))
-                        }
-                        placeholder="https://example.com/resource.jpg"
+                        placeholder="Describe this resource model"
                       />
                     </label>
                     <label className="acquisition-field">
@@ -417,7 +591,7 @@ export default function AcquisitionsPage() {
                         onChange={(event) =>
                           setNewModel((current) => ({
                             ...current,
-                            trackingType: event.target.value as "serialized" | "bulk",
+                            trackingType: event.target.value as NewResourceModelInput["trackingType"],
                           }))
                         }
                       >
@@ -425,28 +599,33 @@ export default function AcquisitionsPage() {
                         <option value="bulk">Bulk pieces</option>
                       </select>
                     </label>
-                    {newModel.trackingType === "bulk" && (
-                      <label className="acquisition-field">
-                        Low quantity threshold
-                        <input
-                          type="number"
-                          min="0"
-                          value={newModel.lowQuantityThreshold ?? ""}
-                          onChange={(event) =>
-                            setNewModel((current) => ({
-                              ...current,
-                              lowQuantityThreshold:
-                                event.target.value === ""
-                                  ? undefined
-                                  : Number(event.target.value),
-                            }))
-                          }
-                        />
-                      </label>
-                    )}
+                    <label className="acquisition-field">
+                      Low quantity threshold{" "}
+                      <span aria-hidden="true">*</span>
+                      <input
+                        required
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={newModel.lowQuantityThreshold ?? ""}
+                        onChange={(event) =>
+                          setNewModel((current) => ({
+                            ...current,
+                            lowQuantityThreshold:
+                              event.target.value === ""
+                                ? undefined
+                                : Number(event.target.value),
+                          }))
+                        }
+                      />
+                    </label>
                   </div>
                 )}
-                {error && <p className="form-error">{error}</p>}
+                {error && (
+                  <p className="form-error" role="alert">
+                    {error}
+                  </p>
+                )}
                 <div className="acquisition-form-actions">
                   <button
                     className="button secondary"
@@ -540,9 +719,9 @@ export default function AcquisitionsPage() {
                       serializedRows={serializedRows}
                       bulkKitRows={bulkKitRows}
                       defaultLocation={defaultLocation}
-                      existingSerials={serializedUnits.map(
-                        (unit) => unit.serialNumber,
-                      )}
+                      existingSerials={
+                        stockItems?.[0].map((unit) => unit.serialNumber) ?? []
+                      }
                       onSerializedRowsChange={setSerializedRows}
                       onBulkKitRowsChange={setBulkKitRows}
                     />
@@ -554,16 +733,23 @@ export default function AcquisitionsPage() {
                       serializedRows={serializedRows}
                       bulkKitRows={bulkKitRows}
                       defaultLocation={defaultLocation}
-                      existingSerials={bulkStocks.flatMap((stock) =>
-                        stock.serialNumber ? [stock.serialNumber] : [],
-                      )}
+                      existingSerials={
+                        stockItems?.[1].flatMap((stock) =>
+                          stock.serialNumber ? [stock.serialNumber] : [],
+                        ) ?? []
+                      }
+                      requireBulkSerialNumber
                       onSerializedRowsChange={setSerializedRows}
                       onBulkKitRowsChange={setBulkKitRows}
                     />
                   )}
                 </div>
 
-                {error && <p className="form-error">{error}</p>}
+                {error && (
+                  <p className="form-error" role="alert">
+                    {error}
+                  </p>
+                )}
                 <div className="acquisition-form-actions">
                   <button
                     className="button secondary"
@@ -575,8 +761,12 @@ export default function AcquisitionsPage() {
                   >
                     Back
                   </button>
-                  <button className="button primary" type="submit">
-                    Save acquisition
+                  <button
+                    className="button primary"
+                    type="submit"
+                    disabled={isSubmitting}
+                  >
+                    {isSubmitting ? "Saving…" : "Save acquisition"}
                   </button>
                 </div>
               </form>
