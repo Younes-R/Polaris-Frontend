@@ -1,8 +1,4 @@
-import type {
-  BulkKitRowInput,
-  SerializedStockRowInput,
-  TrackingType,
-} from "./polaris-types";
+import type { BulkKitRowInput, SerializedStockRowInput, TrackingType } from "./polaris-types";
 
 type StockItemsBatchInputProps = {
   trackingType: TrackingType;
@@ -32,10 +28,12 @@ export function StockItemsBatchInput({
     existingSerials,
   );
   const duplicateWarning = duplicateSerials.length > 0 && (
-    <p className="duplicate-warning" role="status">
-      Duplicate serial tag{duplicateSerials.length === 1 ? "" : "s"} found:{" "}
-      {duplicateSerials.join(", ")}. You can still save, but please verify the
-      tags.
+    <p
+      className="duplicate-warning"
+      role="status"
+    >
+      Duplicate serial tag{duplicateSerials.length === 1 ? "" : "s"} found: {duplicateSerials.join(", ")}. You can still
+      save, but please verify the tags.
     </p>
   );
 
@@ -43,12 +41,12 @@ export function StockItemsBatchInput({
     return (
       <div className="acquisition-row-section">
         <h3>Serialized units</h3>
-        <p>
-          Add a serial number for each unit. Leave location blank to use the
-          default location.
-        </p>
+        <p>Add a serial number for each unit. Leave location blank to use the default location.</p>
         {serializedRows.map((row, index) => (
-          <div className="acquisition-row" key={index}>
+          <div
+            className="acquisition-row"
+            key={index}
+          >
             <span className="row-number">{index + 1}</span>
             <label className="acquisition-field">
               Serial number <span aria-hidden="true">*</span>
@@ -58,9 +56,7 @@ export function StockItemsBatchInput({
                 onChange={(event) =>
                   onSerializedRowsChange(
                     serializedRows.map((entry, rowIndex) =>
-                      rowIndex === index
-                        ? { ...entry, serialNumber: event.target.value }
-                        : entry,
+                      rowIndex === index ? { ...entry, serialNumber: event.target.value } : entry,
                     ),
                   )
                 }
@@ -74,9 +70,7 @@ export function StockItemsBatchInput({
                 onChange={(event) =>
                   onSerializedRowsChange(
                     serializedRows.map((entry, rowIndex) =>
-                      rowIndex === index
-                        ? { ...entry, location: event.target.value }
-                        : entry,
+                      rowIndex === index ? { ...entry, location: event.target.value } : entry,
                     ),
                   )
                 }
@@ -95,7 +89,10 @@ export function StockItemsBatchInput({
       <h3>Bulk kits / boxes</h3>
       <p>Each row is one kit or box; pieces are counted individually.</p>
       {bulkKitRows.map((row, index) => (
-        <div className="acquisition-row bulk-acquisition-row" key={index}>
+        <div
+          className="acquisition-row bulk-acquisition-row"
+          key={index}
+        >
           <span className="row-number">{index + 1}</span>
           <label className="acquisition-field">
             Pieces in kit <span aria-hidden="true">*</span>
@@ -120,36 +117,25 @@ export function StockItemsBatchInput({
             />
           </label>
           <label className="acquisition-field">
-            Serial tag{" "}
-            {requireBulkSerialNumber ? (
-              <span aria-hidden="true">*</span>
-            ) : (
-              "(optional)"
-            )}
+            Serial tag {requireBulkSerialNumber ? <span aria-hidden="true">*</span> : "(optional)"}
             <input
               required={requireBulkSerialNumber}
               value={row.serialNumber ?? ""}
               onChange={(event) =>
                 onBulkKitRowsChange(
                   bulkKitRows.map((entry, rowIndex) =>
-                    rowIndex === index
-                      ? { ...entry, serialNumber: event.target.value }
-                      : entry,
+                    rowIndex === index ? { ...entry, serialNumber: event.target.value } : entry,
                   ),
                 )
               }
-              placeholder="Optional tag"
+              placeholder="Insert tag"
             />
           </label>
         </div>
       ))}
       {duplicateWarning}
       <p className="bulk-piece-total">
-        Total pieces to add:{" "}
-        {bulkKitRows.reduce(
-          (total, row) => total + (row.numberOfPieces || 0),
-          0,
-        )}
+        Total pieces to add: {bulkKitRows.reduce((total, row) => total + (row.numberOfPieces || 0), 0)}
       </p>
     </div>
   );

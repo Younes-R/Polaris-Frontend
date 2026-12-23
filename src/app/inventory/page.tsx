@@ -11,6 +11,7 @@ import {
   apiClient,
   type AssignmentRequestWithUnitsResponse,
   type AssignmentUnit,
+  type CreateResourceWithStockDto,
   type ResourceEvent,
   type ResourceEventType,
   type SerializedStockState,
@@ -19,7 +20,6 @@ import {
   type ResourceWithStockResponse,
 } from "@/lib/api";
 import { useResourceEventDraft } from "@/hooks/useResourceEventDraft";
-import { usePolarisStore } from "../polaris-store";
 import { StockItemsBatchInput } from "../stock-items-batch-input";
 import type {
   BulkKitRowInput,
@@ -90,8 +90,6 @@ function getErrorMessage(error: unknown, fallback: string) {
 }
 
 export default function InventoryPage() {
-  const { serializedUnits, bulkStocks, registerResourceModel } =
-    usePolarisStore();
   const [stockResources, setStockResources] = useState<
     ResourceWithStockResponse[]
   >([]);
@@ -111,6 +109,7 @@ export default function InventoryPage() {
   const [activeTab, setActiveTab] = useState<InventoryTab>("stock");
   const [dialog, setDialog] = useState<InventoryDialog | null>(null);
   const [resourceFormOpen, setResourceFormOpen] = useState(false);
+  const [resourceSubmitting, setResourceSubmitting] = useState(false);
   const [resourceStep, setResourceStep] = useState<1 | 2>(1);
   const [newResource, setNewResource] = useState<NewResourceModelInput>({
     name: "",
@@ -360,6 +359,10 @@ export default function InventoryPage() {
       setResourceError("Enter a name for the new resource model.");
       return;
     }
+    if (!newResource.description?.trim()) {
+      setResourceError("Enter a description for the new resource model.");
+      return;
+    }
     if (
       newResource.lowQuantityThreshold !== undefined &&
       (!Number.isInteger(newResource.lowQuantityThreshold) ||
@@ -372,16 +375,24 @@ export default function InventoryPage() {
     setResourceStep(2);
   }
 
-  function handleCreateResource() {
-    if (resourceStep !== 2) {
-      continueToInitialStock();
-      return;
-    }
-
+  async function handleCreateResource() {
+    if (resourceStep !== 2 || resourceSubmitting) return;
     setResourceError("");
 
     if (!newResource.name.trim()) {
       setResourceError("Enter a name for the new resource model.");
+      return;
+    }
+    if (!newResource.description?.trim()) {
+      setResourceError("Enter a description for the new resource model.");
+      return;
+    }
+    const lowQuantityThreshold = newResource.lowQuantityThreshold ?? 0;
+    if (
+      !Number.isInteger(lowQuantityThreshold) ||
+      lowQuantityThreshold < 0
+    ) {
+      setResourceError("Enter a non-negative whole-number stock threshold.");
       return;
     }
 
@@ -389,7 +400,11 @@ export default function InventoryPage() {
       if (
         !initialStockLocation.trim() ||
         !Number.isInteger(initialStockQuantity) ||
-        initialStockQuantity < 1
+        initialStockQuantity < 1 ||
+        (newResource.trackingType === "serialized" &&
+          initialSerializedRows.length !== initialStockQuantity) ||
+        (newResource.trackingType === "bulk" &&
+          initialBulkKitRows.length !== initialStockQuantity)
       ) {
         setResourceError(
           "Enter a default location and a positive whole-number quantity.",
@@ -407,38 +422,65 @@ export default function InventoryPage() {
         newResource.trackingType === "bulk" &&
         initialBulkKitRows.some(
           (row) =>
-            !Number.isInteger(row.numberOfPieces) || row.numberOfPieces < 1,
+            !row.serialNumber?.trim() ||
+            !Number.isInteger(row.numberOfPieces) ||
+            row.numberOfPieces < 1,
         )
       ) {
-        setResourceError("Every kit or box must have a positive piece count.");
+        setResourceError(
+          "Enter a serial tag and positive piece count for every kit or box.",
+        );
         return;
       }
     }
 
-    const model = registerResourceModel(
-      newResource,
-      addInitialStock
+    const body = {
+      name: newResource.name.trim(),
+      description: newResource.description?.trim() ?? "",
+      trackingType:
+        newResource.trackingType === "serialized" ? "SERIALIZED" : "BULK",
+      lowQuantityThreshold,
+      ...(addInitialStock
         ? {
-            defaultLocation: initialStockLocation,
-            quantity: initialStockQuantity,
-            serializedRows: initialSerializedRows,
-            bulkKitRows: initialBulkKitRows,
+            defaultLocation: initialStockLocation.trim(),
+            ...(newResource.trackingType === "serialized"
+              ? {
+                  serializedItems: initialSerializedRows.map((row) => ({
+                    serialNumber: row.serialNumber.trim(),
+                    location: row.location?.trim() || undefined,
+                  })),
+                }
+              : {
+                  bulkKits: initialBulkKitRows.map((row) => ({
+                    serialNumber: row.serialNumber?.trim() ?? "",
+                    numberOfPieces: row.numberOfPieces,
+                  })),
+                }),
           }
-        : undefined,
-    );
-    if (!model) {
-      setResourceError("The resource could not be saved. Check the details.");
-      return;
-    }
-
+        : {}),
+    } satisfies CreateResourceWithStockDto;
     const stockSummary = !addInitialStock
       ? "with no initial stock"
       : newResource.trackingType === "serialized"
         ? `with ${initialStockQuantity} serialized ${initialStockQuantity === 1 ? "unit" : "units"}`
         : `with ${initialStockQuantity} ${initialStockQuantity === 1 ? "kit" : "kits"} and ${initialBulkKitRows.reduce((total, row) => total + row.numberOfPieces, 0)} pieces`;
-    setResourceSuccess(`${model.name} created ${stockSummary}.`);
-    setResourceFormOpen(false);
-    resetResourceForm();
+    setResourceSubmitting(true);
+    try {
+      await apiClient.resources.createWithStock(body);
+      setResourceSuccess(`${body.name} created ${stockSummary}.`);
+      setResourceFormOpen(false);
+      resetResourceForm();
+      refreshStock();
+    } catch (requestError) {
+      setResourceError(
+        getErrorMessage(
+          requestError,
+          "The resource could not be saved. Check the details.",
+        ),
+      );
+    } finally {
+      setResourceSubmitting(false);
+    }
   }
 
   function openReturnDialog(loan: ActiveLoan) {
@@ -1168,8 +1210,9 @@ export default function InventoryPage() {
                     />
                   </label>
                   <label className="acquisition-field">
-                    Description
+                    Description <span aria-hidden="true">*</span>
                     <textarea
+                      required
                       value={newResource.description ?? ""}
                       onChange={(event) =>
                         setNewResource((current) => ({
@@ -1177,7 +1220,7 @@ export default function InventoryPage() {
                           description: event.target.value,
                         }))
                       }
-                      placeholder="Optional description"
+                      placeholder="Describe this resource model"
                     />
                   </label>
                   <label className="acquisition-field">
@@ -1285,13 +1328,16 @@ export default function InventoryPage() {
                         defaultLocation={initialStockLocation}
                         existingSerials={
                           newResource.trackingType === "serialized"
-                            ? serializedUnits.map((unit) => unit.serialNumber)
-                            : bulkStocks.flatMap((stock) =>
+                            ? (stockItems?.[0] ?? []).map(
+                                (unit) => unit.serialNumber,
+                              )
+                            : (stockItems?.[1] ?? []).flatMap((stock) =>
                                 stock.serialNumber
                                   ? [stock.serialNumber]
                                   : [],
                               )
                         }
+                        requireBulkSerialNumber
                         onSerializedRowsChange={setInitialSerializedRows}
                         onBulkKitRowsChange={setInitialBulkKitRows}
                       />
@@ -1344,8 +1390,9 @@ export default function InventoryPage() {
                       className="button primary"
                       type="button"
                       onClick={handleCreateResource}
+                      disabled={resourceSubmitting}
                     >
-                      Create resource
+                      {resourceSubmitting ? "Creating…" : "Create resource"}
                     </button>
                   </>
                 )}
