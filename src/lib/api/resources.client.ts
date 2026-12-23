@@ -1,4 +1,8 @@
-import type { ResourceWithStockResponse } from "./types";
+import type {
+  CreateResourceWithStockDto,
+  ResourceModelResponse,
+  ResourceWithStockResponse,
+} from "./types";
 import type { ApiRequest } from "./http";
 
 export function createResourcesClient(request: ApiRequest) {
@@ -7,6 +11,13 @@ export function createResourcesClient(request: ApiRequest) {
       return request<ResourceWithStockResponse[]>("/resources/with-stock", {
         method: "GET",
         signal,
+      });
+    },
+
+    createWithStock(body: CreateResourceWithStockDto) {
+      return request<ResourceModelResponse>("/resources/with-stock", {
+        method: "POST",
+        body: JSON.stringify(body),
       });
     },
   };

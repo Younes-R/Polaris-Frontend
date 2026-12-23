@@ -52,8 +52,8 @@ export type InitialBulkKitDto = {
 
 export type CreateResourceWithStockDto = CreateResourceDto & {
   defaultLocation?: string;
-  serializedItems?: [InitialSerializedItemDto, ...InitialSerializedItemDto[]];
-  bulkKits?: [InitialBulkKitDto, ...InitialBulkKitDto[]];
+  serializedItems?: InitialSerializedItemDto[];
+  bulkKits?: InitialBulkKitDto[];
 };
 
 export type UpdateResourceDto = Partial<CreateResourceDto>;

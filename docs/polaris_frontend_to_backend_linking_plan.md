@@ -186,10 +186,10 @@ src/
 
 ### Stop & Verify — Phase 5
 
-- [ ] Step 1 "Continue" transitions to Step 2 without firing `POST /resources/with-stock`.
-- [ ] Saving with initial stock toggle OFF creates the `ResourceModel` alone (no `Acquisition` row).
-- [ ] Saving with initial stock toggle ON creates the `ResourceModel` and stock rows atomically, visible immediately on `/inventory` and `/catalog`.
-- [ ] All mock store writes have been removed and replaced by API calls + cache invalidation/refetch.
+- [x] Step 1 "Continue" transitions to Step 2 without firing `POST /resources/with-stock`.
+- [x] Saving with initial stock toggle OFF creates the `ResourceModel` alone (no `Acquisition` row).
+- [x] Saving with initial stock toggle ON creates the `ResourceModel` and stock rows atomically, visible immediately on `/inventory` and `/catalog`.
+- [x] All mock store writes have been removed and replaced by API calls + cache invalidation/refetch.
 
 ---
 
