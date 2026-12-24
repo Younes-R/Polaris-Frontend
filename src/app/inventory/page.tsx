@@ -20,6 +20,7 @@ import {
   type ResourceWithStockResponse,
 } from "@/lib/api";
 import { useResourceEventDraft } from "@/hooks/useResourceEventDraft";
+import { useAuth } from "../auth-provider";
 import { StockItemsBatchInput } from "../stock-items-batch-input";
 import type {
   BulkKitRowInput,
@@ -90,6 +91,7 @@ function getErrorMessage(error: unknown, fallback: string) {
 }
 
 export default function InventoryPage() {
+  const { role, status } = useAuth();
   const [stockResources, setStockResources] = useState<
     ResourceWithStockResponse[]
   >([]);
@@ -190,6 +192,7 @@ export default function InventoryPage() {
   }
 
   useEffect(() => {
+    if (status !== "authenticated" || role !== "ADMIN") return;
     const controller = new AbortController();
     loadStock(controller.signal)
       .then(([resources, items]) => {
@@ -208,9 +211,10 @@ export default function InventoryPage() {
         if (!controller.signal.aborted) setStockLoading(false);
       });
     return () => controller.abort();
-  }, [loadStock]);
+  }, [loadStock, role, status]);
 
   useEffect(() => {
+    if (status !== "authenticated" || role !== "ADMIN") return;
     if (activeTab !== "loans") return;
 
     const controller = new AbortController();
@@ -231,9 +235,10 @@ export default function InventoryPage() {
       });
 
     return () => controller.abort();
-  }, [activeTab, loanReloadKey]);
+  }, [activeTab, loanReloadKey, role, status]);
 
   useEffect(() => {
+    if (status !== "authenticated" || role !== "ADMIN") return;
     if (activeTab !== "events" || stockItems === null) return;
 
     const controller = new AbortController();
@@ -286,7 +291,7 @@ export default function InventoryPage() {
       });
 
     return () => controller.abort();
-  }, [activeTab, eventReloadKey, stockItems, stockResources]);
+  }, [activeTab, eventReloadKey, role, status, stockItems, stockResources]);
 
   const activeLoans = assignmentRequests.flatMap((request) =>
     request.assignmentRequestItems.flatMap((item) =>

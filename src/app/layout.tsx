@@ -3,6 +3,8 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { PolarisStoreProvider } from "./polaris-store";
 import { SiteHeader } from "./site-header";
+import { AuthProvider } from "./auth-provider";
+import { RoleGate } from "./role-gate";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -23,10 +25,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body>
-        <PolarisStoreProvider>
-          <SiteHeader />
-          <main className="app-main">{children}</main>
-        </PolarisStoreProvider>
+        <AuthProvider>
+          <PolarisStoreProvider>
+            <SiteHeader />
+            <main className="app-main">
+              <RoleGate>{children}</RoleGate>
+            </main>
+          </PolarisStoreProvider>
+        </AuthProvider>
       </body>
     </html>
   );

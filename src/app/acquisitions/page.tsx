@@ -9,6 +9,7 @@ import {
   type ResourceWithStockResponse,
   type TrackingType as ApiTrackingType,
 } from "@/lib/api";
+import { useAuth } from "../auth-provider";
 import { StockItemsBatchInput } from "../stock-items-batch-input";
 import type {
   BulkKitRowInput,
@@ -56,6 +57,7 @@ function formatDate(dateValue: string) {
 }
 
 export default function AcquisitionsPage() {
+  const { role, status } = useAuth();
   const [acquisitions, setAcquisitions] = useState<AcquisitionResponse[]>([]);
   const [resourceModels, setResourceModels] = useState<
     ResourceWithStockResponse[]
@@ -109,6 +111,7 @@ export default function AcquisitionsPage() {
   );
 
   useEffect(() => {
+    if (status !== "authenticated" || role !== "ADMIN") return;
     const controller = new AbortController();
     loadData(controller.signal)
       .then(([loadedAcquisitions, loadedResources, loadedItems]) => {
@@ -129,7 +132,7 @@ export default function AcquisitionsPage() {
         if (!controller.signal.aborted) setIsLoading(false);
       });
     return () => controller.abort();
-  }, [loadData, reloadKey]);
+  }, [loadData, reloadKey, role, status]);
 
   function reloadData() {
     setLoadError("");

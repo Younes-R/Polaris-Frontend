@@ -11,6 +11,7 @@ import {
   type ReviewAssignmentItemDto,
   type TrackingType,
 } from "@/lib/api";
+import { useAuth } from "../auth-provider";
 
 type Decision = "APPROVED" | "REFUSED";
 type StatusFilter = "ALL" | AssignmentRequestStatus;
@@ -55,6 +56,7 @@ function getAvailableBulkQuantity(
 }
 
 export default function RequestsPage() {
+  const { role, status } = useAuth();
   const [requests, setRequests] = useState<AssignmentRequestResponse[]>([]);
   const [stockItems, setStockItems] = useState<ItemsResponse | null>(null);
   const [requestLoading, setRequestLoading] = useState(true);
@@ -74,6 +76,7 @@ export default function RequestsPage() {
   const detailController = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    if (status !== "authenticated" || role !== "ADMIN") return;
     const controller = new AbortController();
 
     apiClient.assignments
@@ -105,7 +108,7 @@ export default function RequestsPage() {
       });
 
     return () => controller.abort();
-  }, []);
+  }, [role, status]);
 
   const query = search.trim().toLowerCase();
   const filtered = requests.filter((request) => {
