@@ -43,6 +43,13 @@ export function createAssignmentsClient(request: ApiRequest) {
       });
     },
 
+    listMine(signal?: AbortSignal) {
+      return request<AssignmentRequestWithUnitsResponse[]>(
+        "/assignment-requests/me",
+        { method: "GET", signal },
+      );
+    },
+
     get(requestId: number, signal?: AbortSignal) {
       return request<AssignmentRequestDetailWithUnitsResponse>(
         `/assignment-requests/${requestId}`,

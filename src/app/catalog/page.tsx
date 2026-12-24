@@ -9,11 +9,13 @@ import {
   type FormEvent,
 } from "react";
 import { apiClient, type ResourceWithStockResponse } from "@/lib/api";
+import { useAuth } from "../auth-provider";
 import { usePolarisStore } from "../polaris-store";
 import type { ResourceModel } from "../polaris-types";
 
 export default function CatalogPage() {
   const router = useRouter();
+  const { role, status } = useAuth();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "serialized" | "bulk">("all");
   const [quantities, setQuantities] = useState<Record<string, number>>({});
@@ -42,6 +44,12 @@ export default function CatalogPage() {
   const sheetOpen = sheetOverride ?? bundleHashOpen;
 
   useEffect(() => {
+    if (
+      status !== "authenticated" ||
+      (role !== "ADMIN" && role !== "LAB_MEMBER")
+    ) {
+      return;
+    }
     const controller = new AbortController();
     apiClient.resources
       .listWithStock(controller.signal)
@@ -61,7 +69,7 @@ export default function CatalogPage() {
       });
 
     return () => controller.abort();
-  }, []);
+  }, [role, status]);
 
   const filtered = catalogResources.filter((resource) => {
     const matchesSearch =

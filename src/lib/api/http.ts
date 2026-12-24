@@ -1,3 +1,8 @@
+import {
+  getAccessToken,
+  handleUnauthorizedSession,
+} from "../auth/session";
+
 export interface HttpClientConfig {
   baseUrl: string;
   getToken?: () => string | null;
@@ -50,7 +55,7 @@ export function createHttpClient(config: HttpClientConfig) {
       headers.set("Content-Type", "application/json");
     }
 
-    const token = config.getToken?.();
+    const token = config.getToken?.() ?? getAccessToken();
     if (token) {
       headers.set("Authorization", `Bearer ${token}`);
     }
@@ -66,11 +71,16 @@ export function createHttpClient(config: HttpClientConfig) {
     const data = await readResponseBody(response);
 
     if (!response.ok) {
+      if (response.status === 401 && path !== "/auth/login") {
+        handleUnauthorizedSession();
+      }
       throw new ApiError(
         response.status,
         data,
-        getServerMessage(data) ??
-          `API request failed with status ${response.status}`,
+        response.status === 403
+          ? "Access denied. You do not have permission to perform this action."
+          : getServerMessage(data) ??
+              `API request failed with status ${response.status}`,
       );
     }
 

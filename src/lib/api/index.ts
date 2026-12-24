@@ -1,11 +1,14 @@
 import { createHttpClient } from "./http";
 import { createAcquisitionsClient } from "./acquisitions.client";
+import { createAuthClient } from "./auth.client";
 import { createAssignmentsClient } from "./assignments.client";
 import { createFlow3Client } from "./flow3.client";
 import { createItemsClient } from "./items.client";
 import { createResourcesClient } from "./resources.client";
 
 export { ApiError, createHttpClient } from "./http";
+export { createAuthClient } from "./auth.client";
+export type { AuthClient, LoginDto } from "./auth.client";
 export type {
   ApiRequest,
   HttpClientConfig,
@@ -29,6 +32,7 @@ const request = createHttpClient({
 
 export const apiClient = {
   request,
+  auth: createAuthClient(request),
   acquisitions: createAcquisitionsClient(request),
   resources: createResourcesClient(request),
   assignments: createAssignmentsClient(request),

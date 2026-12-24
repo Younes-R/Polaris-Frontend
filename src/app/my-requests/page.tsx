@@ -8,9 +8,11 @@ import {
   type AssignmentRequestResponse,
   type AssignmentRequestStatus,
 } from "@/lib/api";
+import { useAuth } from "../auth-provider";
 import type { AssignmentRequest } from "../polaris-types";
 
 export default function MyRequestsPage() {
+  const { role, status } = useAuth();
   const [requests, setRequests] = useState<AssignmentRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -22,7 +24,7 @@ export default function MyRequestsPage() {
 
   const reloadRequests = useCallback(async (signal?: AbortSignal) => {
     try {
-      const result = await apiClient.assignments.list({ userId: 1 }, signal);
+      const result = await apiClient.assignments.listMine(signal);
       if (signal?.aborted) return;
       setRequests(result.map(mapAssignmentRequest));
       setRequestError("");
@@ -39,9 +41,15 @@ export default function MyRequestsPage() {
   }, []);
 
   useEffect(() => {
+    if (
+      status !== "authenticated" ||
+      (role !== "ADMIN" && role !== "LAB_MEMBER")
+    ) {
+      return;
+    }
     const controller = new AbortController();
     apiClient.assignments
-      .list({ userId: 1 }, controller.signal)
+      .listMine(controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
         setRequests(result.map(mapAssignmentRequest));
@@ -59,7 +67,7 @@ export default function MyRequestsPage() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [role, status]);
 
   async function handleDelete(request: AssignmentRequest) {
     if (request.status !== "pending") {
