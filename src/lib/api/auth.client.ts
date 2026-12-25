@@ -5,10 +5,25 @@ export type LoginDto = {
   password: string;
 };
 
+export type GoogleExchangeDto = {
+  code: string;
+};
+
+export type GoogleExchangeResponse = {
+  access_token: string;
+};
+
 export function createAuthClient(request: ApiRequest) {
   return {
     login(body: LoginDto) {
       return request<unknown>("/auth/login", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+    },
+
+    exchangeGoogleCode(body: GoogleExchangeDto) {
+      return request<GoogleExchangeResponse>("/auth/google/exchange", {
         method: "POST",
         body: JSON.stringify(body),
       });

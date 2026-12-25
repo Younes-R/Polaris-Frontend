@@ -158,6 +158,25 @@ select {
   color: var(--muted);
 }
 
+.auth-notice {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.auth-notice-error {
+  border-color: #e5b9b9;
+  background: #fff5f5;
+  color: #8b2e2e;
+}
+
+.google-sign-in {
+  width: 100%;
+  justify-content: center;
+  text-decoration: none;
+}
+
 .login-form {
   display: flex;
   flex-direction: column;

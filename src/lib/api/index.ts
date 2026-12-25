@@ -8,7 +8,12 @@ import { createResourcesClient } from "./resources.client";
 
 export { ApiError, createHttpClient } from "./http";
 export { createAuthClient } from "./auth.client";
-export type { AuthClient, LoginDto } from "./auth.client";
+export type {
+  AuthClient,
+  GoogleExchangeDto,
+  GoogleExchangeResponse,
+  LoginDto,
+} from "./auth.client";
 export type {
   ApiRequest,
   HttpClientConfig,
@@ -26,9 +31,13 @@ export { createResourcesClient } from "./resources.client";
 export type { ResourcesClient } from "./resources.client";
 export * from "./types";
 
-const request = createHttpClient({
-  baseUrl: process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000",
-});
+const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+export const API_BASE_URL =
+  configuredApiUrl && configuredApiUrl !== "undefined"
+    ? configuredApiUrl.replace(/\/+$/, "")
+    : "http://localhost:3000";
+
+const request = createHttpClient({ baseUrl: API_BASE_URL });
 
 export const apiClient = {
   request,

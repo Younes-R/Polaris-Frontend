@@ -27,6 +27,7 @@ export function handleUnauthorizedSession() {
   if (
     typeof window === "undefined" ||
     window.location.pathname === "/login" ||
+    window.location.pathname === "/auth/callback" ||
     !unauthorizedHandler
   ) {
     return;
