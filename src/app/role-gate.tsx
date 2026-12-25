@@ -10,7 +10,13 @@ const memberRoles: AuthRole[] = ["ADMIN", "LAB_MEMBER"];
 const noRoles: AuthRole[] = [];
 
 function allowedRoles(pathname: string): AuthRole[] | null {
-  if (pathname === "/login" || pathname === "/") return null;
+  if (
+    pathname === "/login" ||
+    pathname === "/auth/callback" ||
+    pathname === "/"
+  ) {
+    return null;
+  }
   if (pathname === "/requests" || pathname.startsWith("/requests/")) {
     return adminRoles;
   }

@@ -71,7 +71,11 @@ export function createHttpClient(config: HttpClientConfig) {
     const data = await readResponseBody(response);
 
     if (!response.ok) {
-      if (response.status === 401 && path !== "/auth/login") {
+      if (
+        response.status === 401 &&
+        path !== "/auth/login" &&
+        path !== "/auth/google/exchange"
+      ) {
         handleUnauthorizedSession();
       }
       throw new ApiError(

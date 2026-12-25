@@ -26,6 +26,7 @@ type AuthContextValue = {
   status: AuthStatus;
   error: string;
   signIn: (email: string, password: string) => Promise<AuthRole>;
+  signInWithGoogle: (code: string) => Promise<AuthRole>;
   signOut: () => void;
   reloadProfile: () => Promise<void>;
 };
@@ -143,9 +144,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const response = await apiClient.auth.login({ email, password });
-    const token = readAccessToken(response);
+  const authenticateWithToken = useCallback(async (token: string) => {
     setAccessToken(token);
     try {
       const profile = await apiClient.auth.profile();
@@ -162,6 +161,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      const response = await apiClient.auth.login({ email, password });
+      return authenticateWithToken(readAccessToken(response));
+    },
+    [authenticateWithToken],
+  );
+
+  const signInWithGoogle = useCallback(
+    async (code: string) => {
+      const response = await apiClient.auth.exchangeGoogleCode({ code });
+      return authenticateWithToken(readAccessToken(response));
+    },
+    [authenticateWithToken],
+  );
+
   const signOut = useCallback(() => {
     clearAccessToken();
     setRole(null);
@@ -170,8 +185,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ role, status, error, signIn, signOut, reloadProfile }),
-    [role, status, error, signIn, signOut, reloadProfile],
+    () => ({
+      role,
+      status,
+      error,
+      signIn,
+      signInWithGoogle,
+      signOut,
+      reloadProfile,
+    }),
+    [role, status, error, signIn, signInWithGoogle, signOut, reloadProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
