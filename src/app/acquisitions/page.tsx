@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   apiClient,
   type AcquisitionResponse,
@@ -9,6 +15,7 @@ import {
   type ResourceWithStockResponse,
   type TrackingType as ApiTrackingType,
 } from "@/lib/api";
+import { useFormatter, useTranslations } from "next-intl";
 import { useAuth } from "../auth-provider";
 import { StockItemsBatchInput } from "../stock-items-batch-input";
 import type {
@@ -18,6 +25,9 @@ import type {
 } from "../polaris-types";
 
 type ModelMode = "existing" | "new";
+type AcquisitionSuccessNotice =
+  | { type: "serialized"; name: string; unitCount: number }
+  | { type: "bulk"; name: string; kitCount: number; pieceCount: number };
 
 const emptySerializedRow = (): SerializedStockRowInput => ({
   serialNumber: "",
@@ -39,25 +49,18 @@ function toApiTrackingType(
   return trackingType === "serialized" ? "SERIALIZED" : "BULK";
 }
 
-function getErrorMessage(error: unknown) {
+function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error
     ? error.message
-    : "The request could not be completed.";
-}
-
-function formatDate(dateValue: string) {
-  const date = new Date(
-    /^\d{4}-\d{2}-\d{2}$/.test(dateValue)
-      ? `${dateValue}T00:00:00`
-      : dateValue,
-  );
-  return Number.isNaN(date.getTime())
-    ? dateValue
-    : date.toLocaleDateString();
+    : fallback;
 }
 
 export default function AcquisitionsPage() {
   const { role, status } = useAuth();
+  const t = useTranslations("acquisitions");
+  const tCommon = useTranslations("common");
+  const format = useFormatter();
+  const tRef = useRef(t);
   const [acquisitions, setAcquisitions] = useState<AcquisitionResponse[]>([]);
   const [resourceModels, setResourceModels] = useState<
     ResourceWithStockResponse[]
@@ -88,7 +91,7 @@ export default function AcquisitionsPage() {
     emptyBulkRow(),
   ]);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [success, setSuccess] = useState<AcquisitionSuccessNotice | null>(null);
 
   const existingModel = resourceModels.find(
     (model) => String(model.resourceModelId) === resourceModelId,
@@ -99,6 +102,29 @@ export default function AcquisitionsPage() {
         ? toFormTrackingType(existingModel.trackingType)
         : undefined
       : newModel.trackingType;
+  const formatDate = (dateValue: string) => {
+    const date = new Date(
+      /^\d{4}-\d{2}-\d{2}$/.test(dateValue)
+        ? `${dateValue}T00:00:00`
+        : dateValue,
+    );
+    return Number.isNaN(date.getTime())
+      ? dateValue
+      : format.dateTime(date, { dateStyle: "medium" });
+  };
+  const successMessage = success
+    ? success.type === "serialized"
+      ? t("createdSerialized", {
+          count: success.unitCount,
+          units: tCommon("units", { count: success.unitCount }),
+          name: success.name,
+        })
+      : t("createdBulk", {
+          count: success.kitCount,
+          pieces: success.pieceCount,
+          name: success.name,
+        })
+    : "";
 
   const loadData = useCallback(
     (signal?: AbortSignal) =>
@@ -109,6 +135,10 @@ export default function AcquisitionsPage() {
       ]),
     [],
   );
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   useEffect(() => {
     if (status !== "authenticated" || role !== "ADMIN") return;
@@ -125,7 +155,9 @@ export default function AcquisitionsPage() {
       })
       .catch((requestError: unknown) => {
         if (!controller.signal.aborted) {
-          setLoadError(getErrorMessage(requestError));
+          setLoadError(
+            getErrorMessage(requestError, tRef.current("loadError")),
+          );
         }
       })
       .finally(() => {
@@ -161,7 +193,7 @@ export default function AcquisitionsPage() {
 
   function openForm() {
     resetForm();
-    setSuccess("");
+    setSuccess(null);
     setDialogOpen(true);
   }
 
@@ -193,7 +225,7 @@ export default function AcquisitionsPage() {
 
   function goToStepThree() {
     if (modelMode === "existing" && !existingModel) {
-      setError("Choose a resource model to continue.");
+      setError(t("chooseModel"));
       return;
     }
     if (modelMode === "new") {
@@ -206,7 +238,7 @@ export default function AcquisitionsPage() {
         threshold < 0
       ) {
         setError(
-          "Enter a name, description, and non-negative whole-number threshold for the new model.",
+          t("newModelValidation"),
         );
         return;
       }
@@ -221,7 +253,7 @@ export default function AcquisitionsPage() {
     setError("");
 
     if (!trackingType) {
-      setError("Select or create a resource model first.");
+      setError(t("selectOrCreateModel"));
       return;
     }
     if (
@@ -231,7 +263,7 @@ export default function AcquisitionsPage() {
       !Number.isInteger(quantity) ||
       quantity < 1
     ) {
-      setError("Complete the supplier, date, location, and quantity fields.");
+      setError(t("requiredFields"));
       return;
     }
     if (
@@ -239,7 +271,7 @@ export default function AcquisitionsPage() {
       (serializedRows.length !== quantity ||
         serializedRows.some((row) => !row.serialNumber.trim()))
     ) {
-      setError("Enter a serial number for every serialized unit.");
+      setError(t("serialValidation"));
       return;
     }
     if (
@@ -253,7 +285,7 @@ export default function AcquisitionsPage() {
         ))
     ) {
       setError(
-        "Enter a serial tag and positive whole-piece count for every bulk kit or box.",
+        t("bulkSerialValidation"),
       );
       return;
     }
@@ -272,7 +304,7 @@ export default function AcquisitionsPage() {
         !Number.isInteger(selectedResourceModelId) ||
         selectedResourceModelId < 1
       ) {
-        setError("Choose a valid resource model.");
+        setError(t("validModel"));
         return;
       }
       body =
@@ -300,7 +332,7 @@ export default function AcquisitionsPage() {
         !Number.isInteger(threshold) ||
         threshold < 0
       ) {
-        setError("Enter a non-negative whole-number stock threshold.");
+        setError(t("thresholdValidation"));
         return;
       }
       const model = {
@@ -331,25 +363,30 @@ export default function AcquisitionsPage() {
 
     const modelName =
       modelMode === "existing"
-        ? existingModel?.name ?? "resource"
+        ? existingModel?.name ?? tCommon("resourceModel")
         : newModel.name.trim();
     const totalPieces = bulkKitRows.reduce(
       (total, row) => total + row.numberOfPieces,
       0,
     );
-    const addedUnits =
-      trackingType === "serialized"
-        ? `${quantity} serialized ${quantity === 1 ? "unit" : "units"}`
-        : `${quantity} ${quantity === 1 ? "kit" : "kits"} (${totalPieces} pieces)`;
     setIsSubmitting(true);
     try {
       await apiClient.acquisitions.create(body);
-      setSuccess(`${addedUnits} added for ${modelName}.`);
+      setSuccess(
+        trackingType === "serialized"
+          ? { type: "serialized", name: modelName, unitCount: quantity }
+          : {
+              type: "bulk",
+              name: modelName,
+              kitCount: quantity,
+              pieceCount: totalPieces,
+            },
+      );
       setDialogOpen(false);
       resetForm();
       reloadData();
     } catch (submissionError) {
-      setError(getErrorMessage(submissionError));
+      setError(getErrorMessage(submissionError, t("loadError")));
     } finally {
       setIsSubmitting(false);
     }
@@ -359,8 +396,8 @@ export default function AcquisitionsPage() {
     <div className="acquisitions-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">Lab operations</p>
-          <h1>Acquisitions</h1>
+          <p className="eyebrow">{t("eyebrow")}</p>
+          <h1>{t("title")}</h1>
         </div>
         <button
           className="button primary"
@@ -368,13 +405,13 @@ export default function AcquisitionsPage() {
           onClick={openForm}
           disabled={isSubmitting}
         >
-          Register new acquisition
+          {t("registerNew")}
         </button>
       </div>
 
-      {success && (
+      {successMessage && (
         <p className="acquisition-success" role="status" aria-live="polite">
-          {success}
+          {successMessage}
         </p>
       )}
 
@@ -382,21 +419,21 @@ export default function AcquisitionsPage() {
         <div className="form-error" role="alert">
           <p>{loadError}</p>
           <button className="button secondary" type="button" onClick={reloadData}>
-            Retry
+            {t("retry")}
           </button>
         </div>
       )}
 
       {isLoading && acquisitions.length === 0 ? (
         <div className="empty-state" role="status">
-          <h2>Loading acquisitions…</h2>
+          <h2>{t("loading")}</h2>
         </div>
       ) : acquisitions.length === 0 && !loadError ? (
         <div className="empty-state">
-          <h2>No acquisitions recorded</h2>
-          <p>Register incoming equipment or materials to update inventory.</p>
+          <h2>{t("emptyTitle")}</h2>
+          <p>{t("emptyHint")}</p>
           <button className="button primary" type="button" onClick={openForm}>
-            Register new acquisition
+            {t("registerNew")}
           </button>
         </div>
       ) : acquisitions.length > 0 ? (
@@ -412,23 +449,26 @@ export default function AcquisitionsPage() {
               >
                 <div className="acquisition-card-header">
                   <div>
-                    <p className="request-id">Acquisition</p>
+                    <p className="request-id">{t("cardLabel")}</p>
                     <h2>{acquisition.resourceModel.name}</h2>
                   </div>
                   <span className={`tracking-badge ${trackingType}`}>
-                    {trackingType}
+                    {trackingType === "serialized"
+                      ? t("serializedUnits")
+                      : t("bulkPieces")}
                   </span>
                 </div>
                 <div className="acquisition-details">
                   <span>
-                    Supplier: <strong>{acquisition.supplier}</strong>
+                    {t("supplier")}: <strong>{acquisition.supplier}</strong>
                   </span>
                   <span>
-                    Acquired:{" "}
+                    {t("acquired")}:{" "}
                     <strong>{formatDate(acquisition.acquisitionDate)}</strong>
                   </span>
                   <span>
-                    Recorded: <strong>{formatDate(acquisition.createdAt)}</strong>
+                    {t("recorded")}:{" "}
+                    <strong>{formatDate(acquisition.createdAt)}</strong>
                   </span>
                 </div>
               </article>
@@ -442,7 +482,7 @@ export default function AcquisitionsPage() {
           <button
             className="sheet-backdrop"
             type="button"
-            aria-label="Close acquisition form"
+            aria-label={t("closeForm")}
             onClick={closeForm}
             disabled={isSubmitting}
           />
@@ -454,15 +494,15 @@ export default function AcquisitionsPage() {
           >
             <div className="sheet-header">
               <div>
-                <p className="eyebrow">Step {step} of 3</p>
-                <h2 id="acquisition-dialog-title">
-                  Register acquisition
-                </h2>
+                <p className="eyebrow">
+                  {t("stepOfThree", { step })}
+                </p>
+                <h2 id="acquisition-dialog-title">{t("registerTitle")}</h2>
               </div>
               <button
                 className="icon-button"
                 type="button"
-                aria-label="Close"
+                aria-label={tCommon("close")}
                 onClick={closeForm}
                 disabled={isSubmitting}
               >
@@ -472,13 +512,13 @@ export default function AcquisitionsPage() {
 
             {step === 1 && (
               <div className="acquisition-form">
-                <div className="wizard-progress" aria-label="Step 1 of 3">
-                  <span className="current">1. Model source</span>
-                  <span>2. Resource model</span>
-                  <span>3. Acquisition details</span>
+                <div className="wizard-progress" aria-label={t("stepOneAria")}>
+                  <span className="current">{t("modelSource")}</span>
+                  <span>{t("resourceModelStep")}</span>
+                  <span>{t("acquisitionDetailsStep")}</span>
                 </div>
                 <fieldset className="model-mode-options">
-                  <legend>What are you acquiring?</legend>
+                  <legend>{t("whatAcquiring")}</legend>
                   <label>
                     <input
                       type="radio"
@@ -486,7 +526,7 @@ export default function AcquisitionsPage() {
                       checked={modelMode === "existing"}
                       onChange={() => setModelMode("existing")}
                     />
-                    Existing resource model
+                    {t("existingModel")}
                   </label>
                   <label>
                     <input
@@ -495,7 +535,7 @@ export default function AcquisitionsPage() {
                       checked={modelMode === "new"}
                       onChange={() => setModelMode("new")}
                     />
-                    Create a new resource model
+                    {t("createNewModel")}
                   </label>
                 </fieldset>
                 {error && <p className="form-error">{error}</p>}
@@ -505,14 +545,14 @@ export default function AcquisitionsPage() {
                     type="button"
                     onClick={closeForm}
                   >
-                    Cancel
+                    {t("cancel")}
                   </button>
                   <button
                     className="button primary"
                     type="button"
                     onClick={goToStepTwo}
                   >
-                    Continue
+                    {t("continue")}
                   </button>
                 </div>
               </div>
@@ -520,22 +560,22 @@ export default function AcquisitionsPage() {
 
             {step === 2 && (
               <div className="acquisition-form">
-                <div className="wizard-progress" aria-label="Step 2 of 3">
-                  <span>1. Model source</span>
-                  <span className="current">2. Resource model</span>
-                  <span>3. Acquisition details</span>
+                <div className="wizard-progress" aria-label={t("stepTwoAria")}>
+                  <span>{t("modelSource")}</span>
+                  <span className="current">{t("resourceModelStep")}</span>
+                  <span>{t("acquisitionDetailsStep")}</span>
                 </div>
                 {modelMode === "existing" ? (
                   <>
                     <label className="acquisition-field">
-                      Resource model
+                      {t("resourceModel")}
                       <select
                         value={resourceModelId}
                         onChange={(event) =>
                           setResourceModelId(event.target.value)
                         }
                       >
-                        <option value="">Select a model</option>
+                        <option value="">{t("selectModel")}</option>
                         {resourceModels.map((model) => (
                           <option
                             key={model.resourceModelId}
@@ -551,7 +591,10 @@ export default function AcquisitionsPage() {
                         <span
                           className={`tracking-badge ${toFormTrackingType(existingModel.trackingType)}`}
                         >
-                          {toFormTrackingType(existingModel.trackingType)}
+                          {toFormTrackingType(existingModel.trackingType) ===
+                          "serialized"
+                            ? t("serializedUnits")
+                            : t("bulkPieces")}
                         </span>
                         <p>{existingModel.description}</p>
                       </div>
@@ -560,7 +603,7 @@ export default function AcquisitionsPage() {
                 ) : (
                   <div className="acquisition-form-fields">
                     <label className="acquisition-field">
-                      Name <span aria-hidden="true">*</span>
+                      {t("name")} <span aria-hidden="true">*</span>
                       <input
                         required
                         value={newModel.name}
@@ -570,11 +613,11 @@ export default function AcquisitionsPage() {
                             name: event.target.value,
                           }))
                         }
-                        placeholder="e.g. USB-C Oscilloscope"
+                        placeholder={t("namePlaceholder")}
                       />
                     </label>
                     <label className="acquisition-field">
-                      Description <span aria-hidden="true">*</span>
+                      {t("description")} <span aria-hidden="true">*</span>
                       <textarea
                         required
                         value={newModel.description ?? ""}
@@ -584,11 +627,11 @@ export default function AcquisitionsPage() {
                             description: event.target.value,
                           }))
                         }
-                        placeholder="Describe this resource model"
+                        placeholder={t("descriptionPlaceholder")}
                       />
                     </label>
                     <label className="acquisition-field">
-                      Tracking type
+                      {t("trackingType")}
                       <select
                         value={newModel.trackingType}
                         onChange={(event) =>
@@ -598,12 +641,12 @@ export default function AcquisitionsPage() {
                           }))
                         }
                       >
-                        <option value="serialized">Serialized units</option>
-                        <option value="bulk">Bulk pieces</option>
+                        <option value="serialized">{t("serializedUnits")}</option>
+                        <option value="bulk">{t("bulkPieces")}</option>
                       </select>
                     </label>
                     <label className="acquisition-field">
-                      Low quantity threshold{" "}
+                      {t("threshold")}{" "}
                       <span aria-hidden="true">*</span>
                       <input
                         required
@@ -638,14 +681,14 @@ export default function AcquisitionsPage() {
                       setStep(1);
                     }}
                   >
-                    Back
+                    {t("back")}
                   </button>
                   <button
                     className="button primary"
                     type="button"
                     onClick={goToStepThree}
                   >
-                    Continue
+                    {t("continue")}
                   </button>
                 </div>
               </div>
@@ -653,24 +696,28 @@ export default function AcquisitionsPage() {
 
             {step === 3 && (
               <form className="acquisition-form" onSubmit={handleSave}>
-                <div className="wizard-progress" aria-label="Step 3 of 3">
-                  <span>1. Model source</span>
-                  <span>2. Resource model</span>
-                  <span className="current">3. Acquisition details</span>
+                <div className="wizard-progress" aria-label={t("stepThreeAria")}>
+                  <span>{t("modelSource")}</span>
+                  <span>{t("resourceModelStep")}</span>
+                  <span className="current">{t("acquisitionDetailsStep")}</span>
                 </div>
                 <div className="selected-model-summary">
                   <strong>
                     {modelMode === "existing"
                       ? existingModel?.name
-                      : newModel.name || "New resource model"}
+                      : newModel.name || t("newResourceModel")}
                   </strong>
                   <span className={`tracking-badge ${trackingType ?? ""}`}>
-                    {trackingType ?? "Select tracking type"}
+                    {trackingType
+                      ? trackingType === "serialized"
+                        ? t("serializedUnits")
+                        : t("bulkPieces")
+                      : t("selectTracking")}
                   </span>
                 </div>
                 <div className="acquisition-form-fields">
                   <label className="acquisition-field">
-                    Supplier <span aria-hidden="true">*</span>
+                    {t("supplierRequired")} <span aria-hidden="true">*</span>
                     <input
                       required
                       value={supplier}
@@ -679,7 +726,7 @@ export default function AcquisitionsPage() {
                   </label>
                   <div className="acquisition-inline-fields">
                     <label className="acquisition-field">
-                      Acquisition date <span aria-hidden="true">*</span>
+                      {t("acquisitionDate")} <span aria-hidden="true">*</span>
                       <input
                         required
                         type="date"
@@ -690,21 +737,21 @@ export default function AcquisitionsPage() {
                       />
                     </label>
                     <label className="acquisition-field">
-                      Default location <span aria-hidden="true">*</span>
+                      {t("defaultLocation")} <span aria-hidden="true">*</span>
                       <input
                         required
                         value={defaultLocation}
                         onChange={(event) =>
                           setDefaultLocation(event.target.value)
                         }
-                        placeholder="e.g. Lab A / Cabinet 1"
+                        placeholder={t("locationPlaceholder")}
                       />
                     </label>
                   </div>
                   <label className="acquisition-field quantity-field">
                     {trackingType === "bulk"
-                      ? "Number of kits / boxes"
-                      : "Number of serialized units"}
+                      ? t("numberOfKits")
+                      : t("numberOfUnits")}
                     <input
                       type="number"
                       min="1"
@@ -762,14 +809,14 @@ export default function AcquisitionsPage() {
                       setStep(2);
                     }}
                   >
-                    Back
+                    {t("back")}
                   </button>
                   <button
                     className="button primary"
                     type="submit"
                     disabled={isSubmitting}
                   >
-                    {isSubmitting ? "Saving…" : "Save acquisition"}
+                    {isSubmitting ? t("saving") : t("saveAcquisition")}
                   </button>
                 </div>
               </form>

@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import { Suspense, type ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import "./globals.css";
 import { PolarisStoreProvider } from "./polaris-store";
 import { SiteHeader } from "./site-header";
@@ -16,24 +19,40 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
-  title: "Polaris Lab Inventory",
-  description: "Browse lab resources and manage assignment requests",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("metadata");
+  return {
+    title: t("title"),
+    description: t("description"),
+  };
+}
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body>
-        <AuthProvider>
-          <PolarisStoreProvider>
-            <SiteHeader />
-            <main className="app-main">
-              <RoleGate>{children}</RoleGate>
-            </main>
-          </PolarisStoreProvider>
-        </AuthProvider>
+        <Suspense fallback={null}>
+          <LocalizedApp>{children}</LocalizedApp>
+        </Suspense>
       </body>
     </html>
+  );
+}
+
+async function LocalizedApp({ children }: { children: ReactNode }) {
+  const locale = await getLocale();
+  const messages = await getMessages();
+
+  return (
+    <NextIntlClientProvider locale={locale} messages={messages}>
+      <AuthProvider>
+        <PolarisStoreProvider>
+          <SiteHeader />
+          <main className="app-main">
+            <RoleGate>{children}</RoleGate>
+          </main>
+        </PolarisStoreProvider>
+      </AuthProvider>
+    </NextIntlClientProvider>
   );
 }

@@ -12,9 +12,12 @@ import { apiClient, type ResourceWithStockResponse } from "@/lib/api";
 import { useAuth } from "../auth-provider";
 import { usePolarisStore } from "../polaris-store";
 import type { ResourceModel } from "../polaris-types";
+import { useTranslations } from "next-intl";
 
 export default function CatalogPage() {
   const router = useRouter();
+  const t = useTranslations("catalog");
+  const tRef = useRef(t);
   const { role, status } = useAuth();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "serialized" | "bulk">("all");
@@ -44,6 +47,10 @@ export default function CatalogPage() {
   const sheetOpen = sheetOverride ?? bundleHashOpen;
 
   useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
+  useEffect(() => {
     if (
       status !== "authenticated" ||
       (role !== "ADMIN" && role !== "LAB_MEMBER")
@@ -61,7 +68,7 @@ export default function CatalogPage() {
         setCatalogError(
           requestError instanceof Error
             ? requestError.message
-            : "The catalog could not be loaded.",
+            : tRef.current("loadError"),
         );
       })
       .finally(() => {
@@ -90,11 +97,11 @@ export default function CatalogPage() {
       !neededByDate ||
       !returnDate
     ) {
-      setError("Complete all required fields and add at least one item.");
+      setError(t("requiredFields"));
       return;
     }
     if (returnDate < neededByDate) {
-      setError("Return date must be on or after the needed-by date.");
+      setError(t("dateOrder"));
       return;
     }
 
@@ -111,13 +118,13 @@ export default function CatalogPage() {
           item.requestedQuantity < 1,
       )
     ) {
-      setError("One or more bundle items have invalid resource details.");
+      setError(t("invalidBundleItem"));
       return;
     }
 
     const [firstItem, ...remainingItems] = items;
     if (!firstItem) {
-      setError("Add at least one item before submitting.");
+      setError(t("addItemBeforeSubmit"));
       return;
     }
 
@@ -143,7 +150,7 @@ export default function CatalogPage() {
       setError(
         requestError instanceof Error
           ? requestError.message
-          : "The request could not be submitted. Please try again.",
+          : t("submitError"),
       );
     } finally {
       setSubmitting(false);
@@ -154,8 +161,8 @@ export default function CatalogPage() {
     <div className="catalog-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">Lab inventory</p>
-          <h1>Resource catalog</h1>
+          <p className="eyebrow">{t("eyebrow")}</p>
+          <h1>{t("title")}</h1>
         </div>
         <button
           id="bundle"
@@ -163,31 +170,31 @@ export default function CatalogPage() {
           type="button"
           onClick={() => setSheetOverride(true)}
         >
-          Bundle <span className="count-badge">{bundle.length}</span>
+          {t("bundle")} <span className="count-badge">{bundle.length}</span>
         </button>
       </div>
 
       <div className="catalog-toolbar">
         <label className="search-field">
-          <span className="sr-only">Search resources</span>
+          <span className="sr-only">{t("searchLabel")}</span>
           <input
             type="search"
-            placeholder="Search resources..."
+            placeholder={t("searchPlaceholder")}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
         </label>
         <select
           className="filter-select"
-          aria-label="Filter by tracking type"
+          aria-label={t("filterLabel")}
           value={filter}
           onChange={(event) =>
             setFilter(event.target.value as "all" | "serialized" | "bulk")
           }
         >
-          <option value="all">All types</option>
-          <option value="serialized">Serialized</option>
-          <option value="bulk">Bulk pieces</option>
+          <option value="all">{t("allTypes")}</option>
+          <option value="serialized">{t("serialized")}</option>
+          <option value="bulk">{t("bulkPieces")}</option>
         </select>
       </div>
 
@@ -197,14 +204,14 @@ export default function CatalogPage() {
         </p>
       )}
       {catalogLoading ? (
-        <p role="status">Loading catalog…</p>
+        <p role="status">{t("loading")}</p>
       ) : filtered.length === 0 ? (
         <div className="empty-state">
-          <h2>No resources found</h2>
+          <h2>{t("noResults")}</h2>
           <p>
             {catalogResources.length === 0
-              ? "There are no resources available yet."
-              : "Try changing your search or tracking-type filter."}
+              ? t("emptyCatalog")
+              : t("changeFilters")}
           </p>
         </div>
       ) : (
@@ -234,19 +241,19 @@ export default function CatalogPage() {
           <button
             className="sheet-backdrop"
             type="button"
-            aria-label="Close bundle"
+            aria-label={t("closeBundle")}
             onClick={() => setSheetOverride(false)}
           />
-          <aside className="bundle-sheet" aria-label="Request bundle">
+          <aside className="bundle-sheet" aria-label={t("requestBundle")}>
             <div className="sheet-header">
               <div>
-                <p className="eyebrow">Draft request</p>
-                <h2>Request bundle</h2>
+                <p className="eyebrow">{t("draftRequest")}</p>
+                <h2>{t("requestBundle")}</h2>
               </div>
               <button
                 className="icon-button"
                 type="button"
-                aria-label="Close"
+                aria-label={t("close")}
                 onClick={() => setSheetOverride(false)}
               >
                 x
@@ -257,8 +264,8 @@ export default function CatalogPage() {
               <div className="bundle-items">
                 {bundle.length === 0 ? (
                   <div className="empty-state compact">
-                    <h3>Your bundle is empty</h3>
-                    <p>Add resources from the catalog to start a request.</p>
+                    <h3>{t("bundleEmpty")}</h3>
+                    <p>{t("bundleEmptyHint")}</p>
                   </div>
                 ) : (
                   bundle.map((item) => (
@@ -267,14 +274,14 @@ export default function CatalogPage() {
                         <strong>{item.name}</strong>
                         <span>
                           {item.trackingType === "serialized"
-                            ? "Serialized units"
-                            : "Individual pieces"}
+                            ? t("serializedUnits")
+                            : t("individualPieces")}
                         </span>
                       </div>
                       <div className="quantity-control">
                         <button
                           type="button"
-                          aria-label={`Decrease ${item.name}`}
+                          aria-label={t("decreaseQuantity", { name: item.name })}
                           onClick={() =>
                             updateBundleQuantity(
                               item.resourceModelId,
@@ -285,7 +292,7 @@ export default function CatalogPage() {
                           -
                         </button>
                         <input
-                          aria-label={`Quantity for ${item.name}`}
+                          aria-label={t("quantityFor", { name: item.name })}
                           type="number"
                           min="1"
                           value={item.requestedQuantity}
@@ -298,7 +305,7 @@ export default function CatalogPage() {
                         />
                         <button
                           type="button"
-                          aria-label={`Increase ${item.name}`}
+                          aria-label={t("increaseQuantity", { name: item.name })}
                           onClick={() =>
                             updateBundleQuantity(
                               item.resourceModelId,
@@ -315,7 +322,7 @@ export default function CatalogPage() {
                             removeFromBundle(item.resourceModelId)
                           }
                         >
-                          Remove
+                          {t("remove")}
                         </button>
                       </div>
                     </div>
@@ -329,32 +336,32 @@ export default function CatalogPage() {
                   type="button"
                   onClick={clearBundle}
                 >
-                  Clear bundle
+                  {t("clearBundle")}
                 </button>
               )}
 
               <div className="form-fields">
                 <label>
-                  Purpose <span aria-hidden="true">*</span>
+                  {t("purpose")} <span aria-hidden="true">*</span>
                   <textarea
                     required
                     value={purpose}
                     onChange={(event) => setPurpose(event.target.value)}
-                    placeholder="Describe what this request is for"
+                    placeholder={t("purposePlaceholder")}
                   />
                 </label>
                 <label>
-                  Location <span aria-hidden="true">*</span>
+                  {t("location")} <span aria-hidden="true">*</span>
                   <input
                     required
                     value={location}
                     onChange={(event) => setLocation(event.target.value)}
-                    placeholder="e.g. Lab 204"
+                    placeholder={t("locationPlaceholder")}
                   />
                 </label>
                 <div className="date-fields">
                   <label>
-                    Needed by <span aria-hidden="true">*</span>
+                    {t("neededBy")} <span aria-hidden="true">*</span>
                     <input
                       required
                       type="date"
@@ -363,7 +370,7 @@ export default function CatalogPage() {
                     />
                   </label>
                   <label>
-                    Return date <span aria-hidden="true">*</span>
+                    {t("returnDate")} <span aria-hidden="true">*</span>
                     <input
                       required
                       type="date"
@@ -379,7 +386,7 @@ export default function CatalogPage() {
                 type="submit"
                 disabled={bundle.length === 0 || submitting}
               >
-                {submitting ? "Submitting…" : "Submit request"}
+                {submitting ? t("submitting") : t("submitRequest")}
               </button>
             </form>
           </aside>
@@ -417,6 +424,12 @@ function isBundleHash() {
   return window.location.hash === "#bundle";
 }
 
+type AddedFeedback = {
+  quantity: number;
+  name: string;
+  trackingType: "serialized" | "bulk";
+};
+
 function ResourceCard({
   resource,
   quantity,
@@ -428,8 +441,22 @@ function ResourceCard({
   onQuantityChange: (quantity: number) => void;
   onAdd: () => void;
 }) {
-  const [addedMessage, setAddedMessage] = useState("");
+  const t = useTranslations("catalog");
+  const tCommon = useTranslations("common");
+  const [addedFeedback, setAddedFeedback] = useState<AddedFeedback | null>(
+    null,
+  );
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const addedMessage = addedFeedback
+    ? t("addedFeedback", {
+        quantity: addedFeedback.quantity,
+        unit:
+          addedFeedback.trackingType === "bulk"
+            ? t("bulkUnit")
+            : t(addedFeedback.quantity === 1 ? "unitSingular" : "unitPlural"),
+        name: addedFeedback.name,
+      })
+    : "";
   const isLowStock =
     resource.isLowStock ??
     resource.availableCount <= (resource.lowQuantityThreshold ?? 5);
@@ -443,25 +470,29 @@ function ResourceCard({
 
   function handleAdd() {
     onAdd();
-    setAddedMessage(
-      `Added ${quantity} ${resource.trackingType === "bulk" ? "pieces" : quantity === 1 ? "unit" : "units"} of ${resource.name} to your bundle.`,
-    );
+    setAddedFeedback({
+      quantity,
+      name: resource.name,
+      trackingType: resource.trackingType,
+    });
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    timeoutRef.current = setTimeout(() => setAddedMessage(""), 3000);
+    timeoutRef.current = setTimeout(() => setAddedFeedback(null), 3000);
   }
 
   return (
     <article className="resource-card">
       <div className="resource-card-top">
         <span className={`tracking-badge ${resource.trackingType}`}>
-          {resource.trackingType === "serialized" ? "Serialized" : "Bulk"}
+          {resource.trackingType === "serialized"
+            ? t("serialized")
+            : tCommon("bulk")}
         </span>
         <span
           className={
             isLowStock ? "availability low" : "availability"
           }
         >
-          {resource.availableCount} available
+          {t("available", { count: resource.availableCount })}
         </span>
       </div>
       <div>
@@ -470,7 +501,7 @@ function ResourceCard({
       </div>
       <div className="resource-actions">
         <label>
-          Quantity
+          {t("quantity")}
           <input
             type="number"
             min="1"
@@ -492,7 +523,7 @@ function ResourceCard({
           onClick={handleAdd}
           disabled={resource.availableCount < 1}
         >
-          Add to bundle
+          {t("addToBundle")}
         </button>
       </div>
       <p className="add-feedback" role="status" aria-live="polite">
@@ -500,8 +531,8 @@ function ResourceCard({
       </p>
       <p className="tracking-note">
         {resource.trackingType === "serialized"
-          ? "Specific serial units are assigned upon approval."
-          : "Pieces are counted individually."}
+          ? t("trackingNoteSerialized")
+          : t("trackingNoteBulk")}
       </p>
     </article>
   );

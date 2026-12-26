@@ -85,6 +85,33 @@ select {
   white-space: nowrap;
 }
 
+.language-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.language-toggle button {
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.language-toggle button[aria-pressed="true"] {
+  color: var(--foreground);
+  font-weight: 700;
+}
+
+.language-toggle button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
 .auth-message {
   width: min(520px, calc(100% - 40px));
   margin: 72px auto;
@@ -1456,6 +1483,31 @@ select {
 
 .fulfillment-detail span {
   display: block;
+}
+
+@media (max-width: 1100px) {
+  .site-header {
+    height: auto;
+    min-height: 72px;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 10px 24px;
+  }
+
+  .brand {
+    margin-right: auto;
+  }
+
+  .main-nav {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .nav-link {
+    height: 44px;
+    flex: 0 0 auto;
+  }
 }
 
 @media (max-width: 900px) {
