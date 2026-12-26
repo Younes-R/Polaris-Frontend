@@ -2,16 +2,23 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useAuth } from "../../auth-provider";
 
 export default function GoogleAuthCallback() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const t = useTranslations("auth");
+  const tRef = useRef(t);
   const { signInWithGoogle } = useAuth();
   const attemptedExchange = useRef(false);
   const redirectTimeout = useRef<number | null>(null);
   const [error, setError] = useState("");
   const code = searchParams.get("code");
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   useEffect(() => {
     if (attemptedExchange.current) {
@@ -31,7 +38,7 @@ export default function GoogleAuthCallback() {
     void signInWithGoogle(code)
       .then(() => router.replace("/catalog"))
       .catch(() => {
-        setError("Google sign-in could not be completed. Redirecting to sign in…");
+        setError(tRef.current("callbackFailure"));
         redirectTimeout.current = window.setTimeout(
           () => router.replace("/login?error=google_auth_failed"),
           1800,
@@ -47,8 +54,10 @@ export default function GoogleAuthCallback() {
 
   return (
     <section className="auth-message" aria-live="polite">
-      <h1>{error ? "Google sign-in failed" : "Completing Google sign-in"}</h1>
-      <p>{error || "Please wait while we finish signing you in."}</p>
+      <h1>
+        {error ? t("callbackFailureTitle") : t("callbackLoadingTitle")}
+      </h1>
+      <p>{error || t("callbackLoading")}</p>
     </section>
   );
 }

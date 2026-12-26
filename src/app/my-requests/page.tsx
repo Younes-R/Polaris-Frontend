@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   apiClient,
@@ -10,9 +10,15 @@ import {
 } from "@/lib/api";
 import { useAuth } from "../auth-provider";
 import type { AssignmentRequest } from "../polaris-types";
+import { useFormatter, useTranslations } from "next-intl";
 
 export default function MyRequestsPage() {
   const { role, status } = useAuth();
+  const t = useTranslations("myRequests");
+  const tStatus = useTranslations("statuses");
+  const tCommon = useTranslations("common");
+  const format = useFormatter();
+  const tRef = useRef(t);
   const [requests, setRequests] = useState<AssignmentRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -22,18 +28,28 @@ export default function MyRequestsPage() {
     null,
   );
 
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
   const reloadRequests = useCallback(async (signal?: AbortSignal) => {
     try {
       const result = await apiClient.assignments.listMine(signal);
       if (signal?.aborted) return;
-      setRequests(result.map(mapAssignmentRequest));
+      setRequests(
+        result.map((request) =>
+          mapAssignmentRequest(request, (id) =>
+            tRef.current("resourceFallback", { id }),
+          ),
+        ),
+      );
       setRequestError("");
     } catch (error) {
       if (signal?.aborted) return;
       setRequestError(
         error instanceof Error
           ? error.message
-          : "Your requests could not be loaded.",
+          : tRef.current("loadError"),
       );
     } finally {
       if (!signal?.aborted) setLoading(false);
@@ -52,7 +68,13 @@ export default function MyRequestsPage() {
       .listMine(controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
-        setRequests(result.map(mapAssignmentRequest));
+        setRequests(
+          result.map((request) =>
+            mapAssignmentRequest(request, (id) =>
+              tRef.current("resourceFallback", { id }),
+            ),
+          ),
+        );
         setRequestError("");
       })
       .catch((error: unknown) => {
@@ -60,7 +82,7 @@ export default function MyRequestsPage() {
         setRequestError(
           error instanceof Error
             ? error.message
-            : "Your requests could not be loaded.",
+            : tRef.current("loadError"),
         );
       })
       .finally(() => {
@@ -71,13 +93,13 @@ export default function MyRequestsPage() {
 
   async function handleDelete(request: AssignmentRequest) {
     if (request.status !== "pending") {
-      setActionError("Only pending requests can be deleted.");
+      setActionError(t("deletePendingOnly"));
       return;
     }
 
     const requestId = Number(request.id);
     if (!Number.isInteger(requestId) || requestId < 1) {
-      setActionError("This request has an invalid identifier and cannot be deleted.");
+      setActionError(t("invalidRequestId"));
       return;
     }
 
@@ -92,7 +114,7 @@ export default function MyRequestsPage() {
       setActionError(
         error instanceof Error
           ? error.message
-          : "The request could not be deleted.",
+          : t("deleteError"),
       );
       if (error instanceof ApiError && error.isConflict) {
         setRefreshing(true);
@@ -108,11 +130,11 @@ export default function MyRequestsPage() {
     <div className="requests-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">Your activity</p>
-          <h1>My requests</h1>
+          <p className="eyebrow">{t("eyebrow")}</p>
+          <h1>{t("title")}</h1>
         </div>
         <Link className="button secondary" href="/catalog">
-          Browse catalog
+          {t("browseCatalog")}
         </Link>
       </div>
 
@@ -122,13 +144,13 @@ export default function MyRequestsPage() {
         </p>
       )}
 
-      {refreshing && <p role="status">Refreshing requests…</p>}
+      {refreshing && <p role="status">{t("refreshing")}</p>}
 
       {loading ? (
-        <p role="status">Loading your requests…</p>
+        <p role="status">{t("loading")}</p>
       ) : requests.length === 0 && requestError ? (
         <div className="empty-state">
-          <h2>Requests could not be loaded</h2>
+          <h2>{t("couldNotLoad")}</h2>
           <button
             className="button secondary"
             type="button"
@@ -137,15 +159,15 @@ export default function MyRequestsPage() {
               void reloadRequests();
             }}
           >
-            Try again
+            {t("retry")}
           </button>
         </div>
       ) : requests.length === 0 && !requestError ? (
         <div className="empty-state">
-          <h2>No requests yet</h2>
-          <p>Build a bundle in the catalog to submit your first request.</p>
+          <h2>{t("emptyTitle")}</h2>
+          <p>{t("emptyHint")}</p>
           <Link className="button primary" href="/catalog">
-            Browse catalog
+            {t("browseCatalog")}
           </Link>
         </div>
       ) : (
@@ -158,7 +180,7 @@ export default function MyRequestsPage() {
                   <h2>{request.purpose}</h2>
                 </div>
                 <span className={`status-badge ${request.status}`}>
-                  {request.status.replace("_", " ")}
+                  {tStatus(statusTranslationKey(request.status))}
                 </span>
               </div>
               {request.status === "pending" && (
@@ -169,25 +191,38 @@ export default function MyRequestsPage() {
                   onClick={() => void handleDelete(request)}
                 >
                   {deletingRequestId === request.id
-                    ? "Deleting…"
-                    : "Delete request"}
+                    ? t("deleting")
+                    : t("deleteRequest")}
                 </button>
               )}
               <div className="request-meta">
-                {request.location && <span>Location: {request.location}</span>}
+                {request.location && (
+                  <span>{t("location", { location: request.location })}</span>
+                )}
                 {request.neededByDate && (
                   <span>
-                    Needed by:{" "}
-                    {new Date(request.neededByDate).toLocaleDateString()}
+                    {t("neededBy", {
+                      date: format.dateTime(new Date(request.neededByDate), {
+                        dateStyle: "medium",
+                      }),
+                    })}
                   </span>
                 )}
                 {request.returnDate && (
                   <span>
-                    Return: {new Date(request.returnDate).toLocaleDateString()}
+                    {t("returnDate", {
+                      date: format.dateTime(new Date(request.returnDate), {
+                        dateStyle: "medium",
+                      }),
+                    })}
                   </span>
                 )}
                 <span>
-                  Submitted: {new Date(request.createdAt).toLocaleDateString()}
+                  {t("submitted", {
+                    date: format.dateTime(new Date(request.createdAt), {
+                      dateStyle: "medium",
+                    }),
+                  })}
                 </span>
               </div>
               <div className="request-items">
@@ -197,14 +232,16 @@ export default function MyRequestsPage() {
                       <strong>{item.resourceModelName}</strong>
                       <span>
                         {item.trackingType === "serialized"
-                          ? "Serialized"
-                          : "Bulk pieces"}
+                          ? t("serialized")
+                          : t("bulkPieces")}
                       </span>
                     </div>
                     <div className="request-item-right">
                       <span>
                         {item.requestedQuantity}{" "}
-                        {item.requestedQuantity === 1 ? "unit" : "units"}
+                        {tCommon("units", {
+                          count: item.requestedQuantity,
+                        })}
                       </span>
                     </div>
                   </div>
@@ -220,6 +257,7 @@ export default function MyRequestsPage() {
 
 function mapAssignmentRequest(
   request: AssignmentRequestResponse,
+  formatResourceFallback: (resourceModelId: number) => string,
 ): AssignmentRequest {
   return {
     id: String(request.ResourceAssignmentRequestId),
@@ -238,7 +276,7 @@ function mapAssignmentRequest(
       id: String(item.AssignmentRequestItemId),
       resourceModelId: String(item.resourceModelId),
       resourceModelName:
-        item.resourceModel?.name ?? `Resource ${item.resourceModelId}`,
+        item.resourceModel?.name ?? formatResourceFallback(item.resourceModelId),
       trackingType:
         item.resourceModel?.trackingType === "BULK" ? "bulk" : "serialized",
       requestedQuantity: item.requestedQuantity,
@@ -274,5 +312,16 @@ function mapRequestStatus(
       return "cancelled";
     default:
       return "pending";
+  }
+}
+
+function statusTranslationKey(status: AssignmentRequest["status"]) {
+  switch (status) {
+    case "cancelled":
+      return "canceled";
+    case "partially_approved":
+      return "partiallyApproved";
+    default:
+      return status;
   }
 }

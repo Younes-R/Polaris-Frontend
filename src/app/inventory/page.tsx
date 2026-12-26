@@ -19,6 +19,7 @@ import {
   type ItemsResponse,
   type ResourceWithStockResponse,
 } from "@/lib/api";
+import { useFormatter, useTranslations } from "next-intl";
 import { useResourceEventDraft } from "@/hooks/useResourceEventDraft";
 import { useAuth } from "../auth-provider";
 import { StockItemsBatchInput } from "../stock-items-batch-input";
@@ -46,6 +47,15 @@ type InventoryEvent = ResourceEvent & {
   serialNumber: string;
   resourceModelName: string;
 };
+type ResourceCreationNotice =
+  | { type: "no-stock"; name: string }
+  | { type: "serialized"; name: string; unitCount: number }
+  | {
+      type: "bulk";
+      name: string;
+      kitCount: number;
+      pieceCount: number;
+    };
 type CommittedReturnEvent = {
   type: ResourceEventType;
   description?: string;
@@ -65,16 +75,6 @@ const emptyBulkRow = (): BulkKitRowInput => ({
   numberOfPieces: 1500,
 });
 
-const eventLabels: Record<ResourceEventType, string> = {
-  BREAKDOWN: "Breakdown",
-  REPAIR: "Repair",
-  PREVENTIVE_MAINTENANCE: "Preventive maintenance",
-};
-
-function formatEventType(type: ResourceEventType) {
-  return eventLabels[type];
-}
-
 function eventNextState(type: ResourceEventType): SerializedStockState {
   switch (type) {
     case "BREAKDOWN":
@@ -92,6 +92,11 @@ function getErrorMessage(error: unknown, fallback: string) {
 
 export default function InventoryPage() {
   const { role, status } = useAuth();
+  const t = useTranslations("inventory");
+  const tCommon = useTranslations("common");
+  const tStatus = useTranslations("statuses");
+  const format = useFormatter();
+  const tRef = useRef(t);
   const [stockResources, setStockResources] = useState<
     ResourceWithStockResponse[]
   >([]);
@@ -128,7 +133,8 @@ export default function InventoryPage() {
     BulkKitRowInput[]
   >([emptyBulkRow()]);
   const [resourceError, setResourceError] = useState("");
-  const [resourceSuccess, setResourceSuccess] = useState("");
+  const [resourceSuccess, setResourceSuccess] =
+    useState<ResourceCreationNotice | null>(null);
   const [returnChoice, setReturnChoice] =
     useState<ReturnChoice>("working_order");
   const [returnQuantity, setReturnQuantity] = useState(1);
@@ -141,6 +147,10 @@ export default function InventoryPage() {
   const committedReturnEvents = useRef(
     new Map<string, CommittedReturnEvent>(),
   );
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   const eventStockId =
     dialog?.mode === "event"
@@ -171,7 +181,7 @@ export default function InventoryPage() {
       } catch (requestError) {
         if (!signal?.aborted) {
           setStockError(
-            getErrorMessage(requestError, "Inventory could not be loaded."),
+            getErrorMessage(requestError, tRef.current("loadError")),
           );
         }
       } finally {
@@ -203,7 +213,7 @@ export default function InventoryPage() {
       .catch((requestError: unknown) => {
         if (!controller.signal.aborted) {
           setStockError(
-            getErrorMessage(requestError, "Inventory could not be loaded."),
+            getErrorMessage(requestError, tRef.current("loadError")),
           );
         }
       })
@@ -226,7 +236,7 @@ export default function InventoryPage() {
       .catch((requestError: unknown) => {
         if (!controller.signal.aborted) {
           setLoansError(
-            getErrorMessage(requestError, "Active loans could not be loaded."),
+            getErrorMessage(requestError, tRef.current("activeLoansLoadError")),
           );
         }
       })
@@ -267,7 +277,9 @@ export default function InventoryPage() {
               serialNumber: stock.serialNumber,
               resourceModelName:
                 resourceById.get(stock.resourceModelId) ??
-                `Resource ${stock.resourceModelId}`,
+                tRef.current("resourceFallback", {
+                  id: stock.resourceModelId,
+                }),
             }),
           ),
         )
@@ -281,7 +293,7 @@ export default function InventoryPage() {
           setEventsError(
             getErrorMessage(
               requestError,
-              "Event history could not be loaded.",
+              tRef.current("eventHistoryLoadError"),
             ),
           );
         }
@@ -312,10 +324,37 @@ export default function InventoryPage() {
     dialog?.mode === "event"
       ? dialog.stock.serialNumber
       : dialog?.mode === "return" && dialog.loan.item.resourceModel.trackingType === "SERIALIZED"
-        ? (dialogStock?.serialNumber ?? `Unit #${dialog.loan.unit.unitId}`)
+        ? (dialogStock?.serialNumber ??
+          t("unitNumber", { id: dialog.loan.unit.unitId }))
         : dialog?.mode === "return"
-          ? "Bulk allocation"
+          ? t("bulkAllocation")
           : "";
+  const resourceSuccessMessage = resourceSuccess
+    ? t("resourceCreated", {
+          name: resourceSuccess.name,
+          summary:
+            resourceSuccess.type === "no-stock"
+              ? t("withNoStock")
+              : resourceSuccess.type === "serialized"
+                ? t("serializedStockSummary", {
+                    count: resourceSuccess.unitCount,
+                    unit: t(
+                      resourceSuccess.unitCount === 1
+                        ? "unitSingular"
+                        : "unitPlural",
+                    ),
+                  })
+                : t("bulkStockSummary", {
+                    count: resourceSuccess.kitCount,
+                    kit: t(
+                      resourceSuccess.kitCount === 1
+                        ? "kitSingular"
+                        : "kitPlural",
+                    ),
+                    pieces: resourceSuccess.pieceCount,
+                  }),
+        })
+    : "";
 
   function resetResourceForm() {
     setResourceStep(1);
@@ -334,7 +373,7 @@ export default function InventoryPage() {
 
   function openResourceForm() {
     resetResourceForm();
-    setResourceSuccess("");
+    setResourceSuccess(null);
     setResourceFormOpen(true);
   }
 
@@ -361,11 +400,11 @@ export default function InventoryPage() {
 
   function continueToInitialStock() {
     if (!newResource.name.trim()) {
-      setResourceError("Enter a name for the new resource model.");
+      setResourceError(t("nameValidation"));
       return;
     }
     if (!newResource.description?.trim()) {
-      setResourceError("Enter a description for the new resource model.");
+      setResourceError(t("descriptionValidation"));
       return;
     }
     if (
@@ -373,7 +412,7 @@ export default function InventoryPage() {
       (!Number.isInteger(newResource.lowQuantityThreshold) ||
         newResource.lowQuantityThreshold < 0)
     ) {
-      setResourceError("Enter a non-negative whole-number stock threshold.");
+      setResourceError(t("thresholdValidation"));
       return;
     }
     setResourceError("");
@@ -385,11 +424,11 @@ export default function InventoryPage() {
     setResourceError("");
 
     if (!newResource.name.trim()) {
-      setResourceError("Enter a name for the new resource model.");
+      setResourceError(t("nameValidation"));
       return;
     }
     if (!newResource.description?.trim()) {
-      setResourceError("Enter a description for the new resource model.");
+      setResourceError(t("descriptionValidation"));
       return;
     }
     const lowQuantityThreshold = newResource.lowQuantityThreshold ?? 0;
@@ -397,7 +436,7 @@ export default function InventoryPage() {
       !Number.isInteger(lowQuantityThreshold) ||
       lowQuantityThreshold < 0
     ) {
-      setResourceError("Enter a non-negative whole-number stock threshold.");
+      setResourceError(t("thresholdValidation"));
       return;
     }
 
@@ -412,7 +451,7 @@ export default function InventoryPage() {
           initialBulkKitRows.length !== initialStockQuantity)
       ) {
         setResourceError(
-          "Enter a default location and a positive whole-number quantity.",
+          t("stockQuantityValidation"),
         );
         return;
       }
@@ -420,7 +459,7 @@ export default function InventoryPage() {
         newResource.trackingType === "serialized" &&
         initialSerializedRows.some((row) => !row.serialNumber.trim())
       ) {
-        setResourceError("Enter a serial number for every unit.");
+        setResourceError(t("serialValidation"));
         return;
       }
       if (
@@ -433,7 +472,7 @@ export default function InventoryPage() {
         )
       ) {
         setResourceError(
-          "Enter a serial tag and positive piece count for every kit or box.",
+          t("bulkSerialValidation"),
         );
         return;
       }
@@ -464,15 +503,27 @@ export default function InventoryPage() {
           }
         : {}),
     } satisfies CreateResourceWithStockDto;
-    const stockSummary = !addInitialStock
-      ? "with no initial stock"
+    const creationNotice: ResourceCreationNotice = !addInitialStock
+      ? { type: "no-stock", name: body.name }
       : newResource.trackingType === "serialized"
-        ? `with ${initialStockQuantity} serialized ${initialStockQuantity === 1 ? "unit" : "units"}`
-        : `with ${initialStockQuantity} ${initialStockQuantity === 1 ? "kit" : "kits"} and ${initialBulkKitRows.reduce((total, row) => total + row.numberOfPieces, 0)} pieces`;
+        ? {
+            type: "serialized",
+            name: body.name,
+            unitCount: initialStockQuantity,
+          }
+        : {
+            type: "bulk",
+            name: body.name,
+            kitCount: initialStockQuantity,
+            pieceCount: initialBulkKitRows.reduce(
+              (total, row) => total + row.numberOfPieces,
+              0,
+            ),
+          };
     setResourceSubmitting(true);
     try {
       await apiClient.resources.createWithStock(body);
-      setResourceSuccess(`${body.name} created ${stockSummary}.`);
+      setResourceSuccess(creationNotice);
       setResourceFormOpen(false);
       resetResourceForm();
       refreshStock();
@@ -480,7 +531,7 @@ export default function InventoryPage() {
       setResourceError(
         getErrorMessage(
           requestError,
-          "The resource could not be saved. Check the details.",
+          t("resourceSaveError"),
         ),
       );
     } finally {
@@ -543,7 +594,7 @@ export default function InventoryPage() {
         setError(
           getErrorMessage(
             submissionError,
-            "The event could not be recorded.",
+            t("eventSaveError"),
           ),
         );
       }
@@ -564,7 +615,7 @@ export default function InventoryPage() {
         if (returnChoice !== "working_order" && !returnEventLogged) {
           if (unit.serializedStockId === null) {
             throw new Error(
-              "This assignment unit has no serialized stock reference for its event.",
+              t("unitStockReferenceError"),
             );
           }
           await eventDraft.submitEvent({
@@ -593,7 +644,7 @@ export default function InventoryPage() {
           returnQuantity > remainingQuantity
         ) {
           setError(
-            `Enter a whole number from 1 to ${remainingQuantity}.`,
+            t("quantityRangeError", { quantity: remainingQuantity }),
           );
           return;
         }
@@ -612,7 +663,7 @@ export default function InventoryPage() {
       closeDialog(false);
     } catch (submissionError) {
       setError(
-        getErrorMessage(submissionError, "The return could not be processed."),
+        getErrorMessage(submissionError, t("returnError")),
       );
       setLoansLoading(true);
       setLoanReloadKey((current) => current + 1);
@@ -627,21 +678,21 @@ export default function InventoryPage() {
     <div className="inventory-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">Stock overview</p>
-          <h1>Inventory</h1>
+          <p className="eyebrow">{t("eyebrow")}</p>
+          <h1>{t("title")}</h1>
         </div>
         <button className="button primary" type="button" onClick={openResourceForm}>
-          Add new resource
+          {t("addResource")}
         </button>
       </div>
 
-      {resourceSuccess && (
+      {resourceSuccessMessage && (
         <p className="acquisition-success" role="status" aria-live="polite">
-          {resourceSuccess}
+          {resourceSuccessMessage}
         </p>
       )}
 
-      <div className="inventory-tabs" role="tablist" aria-label="Inventory views">
+      <div className="inventory-tabs" role="tablist" aria-label={t("views")}>
         <button
           id="stock-tab"
           className={activeTab === "stock" ? "inventory-tab active" : "inventory-tab"}
@@ -651,7 +702,7 @@ export default function InventoryPage() {
           aria-controls="stock-panel"
           onClick={() => setActiveTab("stock")}
         >
-          Stock
+          {t("stockTab")}
         </button>
         <button
           id="loans-tab"
@@ -666,7 +717,7 @@ export default function InventoryPage() {
             setActiveTab("loans");
           }}
         >
-          Active loans / returns
+          {t("loansTab")}
           <span className="count-badge">{activeLoans.length}</span>
         </button>
         <button
@@ -682,7 +733,7 @@ export default function InventoryPage() {
             setActiveTab("events");
           }}
         >
-          Event history
+          {t("eventsTab")}
           <span className="count-badge">{eventHistory.length}</span>
         </button>
       </div>
@@ -696,7 +747,7 @@ export default function InventoryPage() {
         >
           {stockLoading ? (
             <div className="empty-state">
-              <h2>Loading inventory…</h2>
+              <h2>{t("loading")}</h2>
             </div>
           ) : stockError ? (
             <p className="form-error" role="alert">
@@ -718,20 +769,21 @@ export default function InventoryPage() {
                     <div className="inventory-card-header">
                       <div>
                         <span className="tracking-badge serialized">
-                          Serialized
+                          {t("serialized")}
                         </span>
                         <h2>{resource.name}</h2>
                       </div>
-                      <strong>{available} available</strong>
+                      <strong>{t("available", { count: available })}</strong>
                     </div>
                     {resource.stock.isLowStock && (
                       <div className="low-stock inventory-low">
-                        Low stock: below {resource.lowQuantityThreshold} unit
-                        threshold
+                        {t("lowStockSerialized", {
+                          threshold: resource.lowQuantityThreshold,
+                        })}
                       </div>
                     )}
                     {units.length === 0 ? (
-                      <p className="inventory-empty">No tracked units</p>
+                      <p className="inventory-empty">{t("noTrackedUnits")}</p>
                     ) : (
                       <div className="unit-list">
                         {units.map((unit) => (
@@ -747,7 +799,13 @@ export default function InventoryPage() {
                               <span
                                 className={`unit-state ${unit.state.toLowerCase()}`}
                               >
-                                {unit.state.toLowerCase().replace("_", " ")}
+                                {tStatus(
+                                  unit.state === "IN_SERVICE"
+                                    ? "inService"
+                                    : unit.state === "OUT_OF_SERVICE"
+                                      ? "outOfService"
+                                      : "inMaintenance",
+                                )}
                               </span>
                               <span
                                 className={
@@ -756,7 +814,9 @@ export default function InventoryPage() {
                                     : "assignment-state"
                                 }
                               >
-                                {unit.isAssigned ? "Assigned" : "Available"}
+                                {unit.isAssigned
+                                  ? tStatus("assigned")
+                                  : tStatus("available")}
                               </span>
                               <button
                                 className="button secondary"
@@ -765,7 +825,7 @@ export default function InventoryPage() {
                                   openEventDialog(unit, resource.name)
                                 }
                               >
-                                Log event
+                                {t("logEvent")}
                               </button>
                             </div>
                           </div>
@@ -788,22 +848,25 @@ export default function InventoryPage() {
                 >
                   <div className="inventory-card-header">
                     <div>
-                      <span className="tracking-badge bulk">Bulk pieces</span>
+                      <span className="tracking-badge bulk">
+                        {t("bulkPieces")}
+                      </span>
                       <h2>{resource.name}</h2>
                     </div>
                     <div className="bulk-total">
                       <strong>{totalQuantity}</strong>
-                      <span>pieces</span>
+                      <span>{t("pieces")}</span>
                     </div>
                   </div>
                   {resource.stock.isLowStock && (
                     <div className="low-stock inventory-low">
-                      Low stock: below {resource.lowQuantityThreshold} piece
-                      threshold
+                      {t("lowStockBulk", {
+                        threshold: resource.lowQuantityThreshold,
+                      })}
                     </div>
                   )}
                   {stocks.length === 0 ? (
-                    <p className="inventory-empty">No tracked stock</p>
+                    <p className="inventory-empty">{t("noTrackedStock")}</p>
                   ) : (
                     <div className="bulk-stock-list">
                       {stocks.map((stock) => (
@@ -814,10 +877,14 @@ export default function InventoryPage() {
                           <div>
                             <span>{stock.location}</span>
                             {stock.serialNumber && (
-                              <small>Tag: {stock.serialNumber}</small>
+                              <small>
+                                {t("tag", { tag: stock.serialNumber })}
+                              </small>
                             )}
                           </div>
-                          <strong>{stock.quantity} pieces</strong>
+                          <strong>
+                            {t("pieceQuantity", { count: stock.quantity })}
+                          </strong>
                         </div>
                       ))}
                     </div>
@@ -838,7 +905,7 @@ export default function InventoryPage() {
         >
           {loansLoading ? (
             <div className="empty-state">
-              <h2>Loading active loans…</h2>
+              <h2>{t("loadingLoans")}</h2>
             </div>
           ) : loansError ? (
             <p className="form-error" role="alert">
@@ -846,8 +913,8 @@ export default function InventoryPage() {
             </p>
           ) : activeLoans.length === 0 ? (
             <div className="empty-state">
-              <h2>No active loans</h2>
-              <p>Approved items with units still to return will appear here.</p>
+              <h2>{t("noActiveLoans")}</h2>
+              <p>{t("noActiveLoansHint")}</p>
             </div>
           ) : (
             activeLoans.map(({ request, item, unit }) => {
@@ -864,7 +931,7 @@ export default function InventoryPage() {
                       <p className="eyebrow">{item.resourceModel.name}</p>
                       <h2>
                         {serializedStock?.serialNumber ??
-                          `Assignment unit #${unit.unitId}`}
+                          t("assignmentUnit", { id: unit.unitId })}
                       </h2>
                       <p>
                         {serializedStock?.location ?? request.location}
@@ -872,8 +939,8 @@ export default function InventoryPage() {
                       <p>
                         {remainingQuantity}{" "}
                         {item.resourceModel.trackingType === "BULK"
-                          ? "pieces remaining"
-                          : "unit remaining"}
+                          ? t("piecesRemaining")
+                          : t("unitRemaining")}
                       </p>
                     </div>
                     <button
@@ -883,24 +950,28 @@ export default function InventoryPage() {
                         openReturnDialog({ request, item, unit })
                       }
                     >
-                      Record return
+                      {t("recordReturn")}
                     </button>
                   </div>
                   <div className="loan-meta">
                     <span>
-                      Request:{" "}
-                      <strong>{request.ResourceAssignmentRequestId}</strong>
+                      {t("request", {
+                        id: request.ResourceAssignmentRequestId,
+                      })}
                     </span>
                     <span>
-                      Borrower: <strong>User {request.userId}</strong>
+                      {t("borrower", { id: request.userId })}
                     </span>
                     {request.returnDate && (
                       <span>
-                        Due:{" "}
-                        {new Date(request.returnDate).toLocaleDateString()}
+                        {t("due", {
+                          date: format.dateTime(new Date(request.returnDate), {
+                            dateStyle: "medium",
+                          }),
+                        })}
                       </span>
                     )}
-                    <span>Purpose: {request.purpose}</span>
+                    <span>{t("purpose", { purpose: request.purpose })}</span>
                   </div>
                 </article>
               );
@@ -918,7 +989,7 @@ export default function InventoryPage() {
         >
           {eventsLoading && !stockError ? (
             <div className="empty-state">
-              <h2>Loading event history…</h2>
+              <h2>{t("loadingEvents")}</h2>
             </div>
           ) : eventsError || stockError ? (
             <p className="form-error" role="alert">
@@ -926,11 +997,8 @@ export default function InventoryPage() {
             </p>
           ) : eventHistory.length === 0 ? (
             <div className="empty-state">
-              <h2>No equipment events yet</h2>
-              <p>
-                Breakdown, repair, and preventive maintenance events will be
-                recorded here.
-              </p>
+              <h2>{t("noEvents")}</h2>
+              <p>{t("noEventsHint")}</p>
             </div>
           ) : (
             eventHistory.map((event, index) => (
@@ -941,19 +1009,34 @@ export default function InventoryPage() {
                 <div className="event-card-heading">
                   <div>
                     <p className="eyebrow">{event.resourceModelName}</p>
-                    <h2>{formatEventType(event.type)}</h2>
+                    <h2>
+                      {t(
+                        event.type === "BREAKDOWN"
+                          ? "breakdown"
+                          : event.type === "REPAIR"
+                            ? "repair"
+                            : "preventiveMaintenance",
+                      )}
+                    </h2>
                   </div>
                   <time dateTime={event.createdAt}>
                     {event.createdAt
-                      ? new Date(event.createdAt).toLocaleString()
-                      : "Date unavailable"}
+                      ? format.dateTime(new Date(event.createdAt), {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })
+                      : t("dateUnavailable")}
                   </time>
                 </div>
                 <div className="event-meta">
-                  <span>Unit: {event.serialNumber}</span>
+                  <span>{t("unit", { serialNumber: event.serialNumber })}</span>
                   <span>
-                    Logged by:{" "}
-                    {event.userId === undefined ? "Unknown" : `User ${event.userId}`}
+                    {t("loggedBy", {
+                      user:
+                        event.userId === undefined
+                          ? t("unknown")
+                          : t("user", { id: event.userId }),
+                    })}
                   </span>
                 </div>
                 {event.description && (
@@ -970,7 +1053,7 @@ export default function InventoryPage() {
           <button
             className="sheet-backdrop"
             type="button"
-            aria-label="Close equipment action"
+            aria-label={t("closeEquipmentAction")}
             onClick={() => closeDialog()}
             disabled={returnSubmitting || eventDraft.isSubmitting}
           />
@@ -985,14 +1068,14 @@ export default function InventoryPage() {
                 <p className="eyebrow">{dialogTitle}</p>
                 <h2 id="inventory-dialog-title">
                   {dialog.mode === "return"
-                    ? "Process return"
-                    : "Log equipment event"}
+                    ? t("processReturn")
+                    : t("logEquipmentEvent")}
                 </h2>
               </div>
               <button
                 className="icon-button"
                 type="button"
-                aria-label="Close"
+                aria-label={tCommon("close")}
                 onClick={() => closeDialog()}
                 disabled={returnSubmitting || eventDraft.isSubmitting}
               >
@@ -1013,7 +1096,7 @@ export default function InventoryPage() {
               {dialog.mode === "return" &&
               dialog.loan.item.resourceModel.trackingType === "BULK" ? (
                 <label>
-                  Pieces to return
+                  {t("piecesToReturn")}
                   <input
                     type="number"
                     min={1}
@@ -1031,7 +1114,7 @@ export default function InventoryPage() {
                 </label>
               ) : dialog.mode === "return" ? (
                 <label>
-                  Return condition
+                  {t("returnCondition")}
                   <select
                     value={returnChoice}
                     onChange={(changeEvent) =>
@@ -1044,17 +1127,17 @@ export default function InventoryPage() {
                       returnEventLogged
                     }
                   >
-                    <option value="working_order">Working order</option>
-                    <option value="BREAKDOWN">Breakdown</option>
-                    <option value="REPAIR">Repair completed</option>
+                    <option value="working_order">{t("workingOrder")}</option>
+                    <option value="BREAKDOWN">{t("breakdown")}</option>
+                    <option value="REPAIR">{t("repairCompleted")}</option>
                     <option value="PREVENTIVE_MAINTENANCE">
-                      Preventive maintenance
+                      {t("preventiveMaintenance")}
                     </option>
                   </select>
                 </label>
               ) : (
                 <label>
-                  Event type
+                  {t("eventType")}
                   <select
                     value={eventType}
                     onChange={(changeEvent) =>
@@ -1064,10 +1147,10 @@ export default function InventoryPage() {
                       eventDraft.error !== null || eventDraft.isSubmitting
                     }
                   >
-                    <option value="BREAKDOWN">Breakdown</option>
-                    <option value="REPAIR">Repair</option>
+                    <option value="BREAKDOWN">{t("breakdown")}</option>
+                    <option value="REPAIR">{t("repair")}</option>
                     <option value="PREVENTIVE_MAINTENANCE">
-                      Preventive maintenance
+                      {t("preventiveMaintenance")}
                     </option>
                   </select>
                 </label>
@@ -1078,13 +1161,14 @@ export default function InventoryPage() {
                     "SERIALIZED" &&
                   returnChoice !== "working_order")) && (
                 <label>
-                  Description <span className="optional-label">(optional)</span>
+                  {t("description")}{" "}
+                  <span className="optional-label">{t("optional")}</span>
                   <textarea
                     value={description}
                     onChange={(changeEvent) =>
                       setDescription(changeEvent.target.value)
                     }
-                    placeholder="Add event details if helpful"
+                    placeholder={t("eventDescriptionPlaceholder")}
                     disabled={
                       eventDraft.error !== null ||
                       eventDraft.isSubmitting ||
@@ -1110,7 +1194,7 @@ export default function InventoryPage() {
                   <p>
                     {getErrorMessage(
                       eventDraft.error,
-                      "The event submission failed. Retry with the same details or discard the draft.",
+                      t("eventSubmissionError"),
                     )}
                   </p>
                   <button
@@ -1122,7 +1206,7 @@ export default function InventoryPage() {
                       setError("");
                     }}
                   >
-                    Discard event and edit
+                    {t("discardEvent")}
                   </button>
                 </div>
               )}
@@ -1133,7 +1217,7 @@ export default function InventoryPage() {
                   onClick={() => closeDialog()}
                   disabled={returnSubmitting || eventDraft.isSubmitting}
                 >
-                  Cancel
+                  {tCommon("cancel")}
                 </button>
                 <button
                   className="button primary"
@@ -1141,14 +1225,14 @@ export default function InventoryPage() {
                   disabled={returnSubmitting || eventDraft.isSubmitting}
                 >
                   {returnSubmitting
-                    ? "Processing…"
+                    ? t("processing")
                     : eventDraft.isSubmitting
-                      ? "Saving event…"
+                      ? t("savingEvent")
                       : dialog.mode === "return"
-                        ? "Confirm return"
+                        ? t("confirmReturn")
                         : eventDraft.error !== null
-                          ? "Retry event"
-                          : "Save event"}
+                          ? t("retryEvent")
+                          : t("saveEvent")}
                 </button>
               </div>
             </form>
@@ -1161,7 +1245,7 @@ export default function InventoryPage() {
           <button
             className="sheet-backdrop"
             type="button"
-            aria-label="Close new resource form"
+            aria-label={t("closeNewResource")}
             onClick={closeResourceForm}
           />
           <aside
@@ -1172,13 +1256,15 @@ export default function InventoryPage() {
           >
             <div className="sheet-header">
               <div>
-                <p className="eyebrow">Step {resourceStep} of 2</p>
-                <h2 id="new-resource-dialog-title">Add new resource</h2>
+                <p className="eyebrow">
+                  {t("stepOfTwo", { step: resourceStep })}
+                </p>
+                <h2 id="new-resource-dialog-title">{t("newResourceTitle")}</h2>
               </div>
               <button
                 className="icon-button"
                 type="button"
-                aria-label="Close"
+                aria-label={tCommon("close")}
                 onClick={closeResourceForm}
               >
                 x
@@ -1188,20 +1274,20 @@ export default function InventoryPage() {
             <div className="acquisition-form">
               <div
                 className="wizard-progress resource-wizard-progress"
-                aria-label={`Step ${resourceStep} of 2`}
+                aria-label={t("stepOfTwo", { step: resourceStep })}
               >
                 <span className={resourceStep === 1 ? "current" : ""}>
-                  1. Resource details
+                  {t("resourceDetails")}
                 </span>
                 <span className={resourceStep === 2 ? "current" : ""}>
-                  2. Initial stock
+                  {t("initialStock")}
                 </span>
               </div>
 
               {resourceStep === 1 ? (
                 <div className="acquisition-form-fields">
                   <label className="acquisition-field">
-                    Name <span aria-hidden="true">*</span>
+                    {t("resourceName")} <span aria-hidden="true">*</span>
                     <input
                       required
                       value={newResource.name}
@@ -1211,11 +1297,12 @@ export default function InventoryPage() {
                           name: event.target.value,
                         }))
                       }
-                      placeholder="e.g. USB-C Oscilloscope"
+                      placeholder={t("resourceNamePlaceholder")}
                     />
                   </label>
                   <label className="acquisition-field">
-                    Description <span aria-hidden="true">*</span>
+                    {t("resourceDescription")}{" "}
+                    <span aria-hidden="true">*</span>
                     <textarea
                       required
                       value={newResource.description ?? ""}
@@ -1225,11 +1312,12 @@ export default function InventoryPage() {
                           description: event.target.value,
                         }))
                       }
-                      placeholder="Describe this resource model"
+                      placeholder={t("resourceDescriptionPlaceholder")}
                     />
                   </label>
                   <label className="acquisition-field">
-                    Image URL <span className="optional-label">(optional)</span>
+                    {t("imageUrl")}{" "}
+                    <span className="optional-label">{t("optional")}</span>
                     <input
                       type="url"
                       value={newResource.image ?? ""}
@@ -1244,7 +1332,7 @@ export default function InventoryPage() {
                   </label>
                   <div className="acquisition-inline-fields">
                     <label className="acquisition-field">
-                      Tracking type
+                      {tCommon("trackingType")}
                       <select
                         value={newResource.trackingType}
                         onChange={(event) =>
@@ -1257,13 +1345,13 @@ export default function InventoryPage() {
                           }))
                         }
                       >
-                        <option value="serialized">Serialized units</option>
-                        <option value="bulk">Bulk pieces</option>
+                        <option value="serialized">{t("serializedUnits")}</option>
+                        <option value="bulk">{t("bulkPiecesOption")}</option>
                       </select>
                     </label>
                     <label className="acquisition-field">
-                      Low stock threshold{" "}
-                      <span className="optional-label">(optional)</span>
+                      {t("lowStockThreshold")}{" "}
+                      <span className="optional-label">{t("optional")}</span>
                       <input
                         type="number"
                         min="0"
@@ -1292,26 +1380,27 @@ export default function InventoryPage() {
                         setAddInitialStock(event.target.checked)
                       }
                     />
-                    Add existing on-hand stock now?
+                    {t("addInitialStock")}
                   </label>
                   {addInitialStock && (
                     <>
                       <div className="acquisition-form-fields">
                         <label className="acquisition-field">
-                          Default location <span aria-hidden="true">*</span>
+                          {tCommon("defaultLocation")}{" "}
+                          <span aria-hidden="true">*</span>
                           <input
                             required
                             value={initialStockLocation}
                             onChange={(event) =>
                               setInitialStockLocation(event.target.value)
                             }
-                            placeholder="e.g. Lab A / Cabinet 1"
+                            placeholder={t("locationPlaceholder")}
                           />
                         </label>
                         <label className="acquisition-field quantity-field">
                           {newResource.trackingType === "bulk"
-                            ? "Number of kits / boxes"
-                            : "Number of serialized units"}
+                            ? t("numberOfKits")
+                            : t("numberOfUnits")}
                           <input
                             required
                             type="number"
@@ -1350,7 +1439,7 @@ export default function InventoryPage() {
                   )}
                   {!addInitialStock && (
                     <p className="inventory-empty">
-                      The resource will be created with zero initial stock.
+                      {t("zeroStock")}
                     </p>
                   )}
                 </>
@@ -1369,14 +1458,14 @@ export default function InventoryPage() {
                       type="button"
                       onClick={closeResourceForm}
                     >
-                      Cancel
+                      {tCommon("cancel")}
                     </button>
                     <button
                       className="button primary"
                       type="button"
                       onClick={continueToInitialStock}
                     >
-                      Continue
+                      {tCommon("continue")}
                     </button>
                   </>
                 ) : (
@@ -1389,7 +1478,7 @@ export default function InventoryPage() {
                         setResourceStep(1);
                       }}
                     >
-                      Back
+                      {tCommon("back")}
                     </button>
                     <button
                       className="button primary"
@@ -1397,7 +1486,7 @@ export default function InventoryPage() {
                       onClick={handleCreateResource}
                       disabled={resourceSubmitting}
                     >
-                      {resourceSubmitting ? "Creating…" : "Create resource"}
+                      {resourceSubmitting ? t("creating") : t("createResource")}
                     </button>
                   </>
                 )}

@@ -1,4 +1,5 @@
 import type { BulkKitRowInput, SerializedStockRowInput, TrackingType } from "./polaris-types";
+import { useTranslations } from "next-intl";
 
 type StockItemsBatchInputProps = {
   trackingType: TrackingType;
@@ -21,6 +22,7 @@ export function StockItemsBatchInput({
   onSerializedRowsChange,
   onBulkKitRowsChange,
 }: StockItemsBatchInputProps) {
+  const t = useTranslations("stockInput");
   const duplicateSerials = getDuplicateSerials(
     trackingType === "serialized"
       ? serializedRows.map((row) => row.serialNumber)
@@ -32,16 +34,18 @@ export function StockItemsBatchInput({
       className="duplicate-warning"
       role="status"
     >
-      Duplicate serial tag{duplicateSerials.length === 1 ? "" : "s"} found: {duplicateSerials.join(", ")}. You can still
-      save, but please verify the tags.
+      {t("duplicateSerials", {
+        count: duplicateSerials.length,
+        serials: duplicateSerials.join(", "),
+      })}
     </p>
   );
 
   if (trackingType === "serialized") {
     return (
       <div className="acquisition-row-section">
-        <h3>Serialized units</h3>
-        <p>Add a serial number for each unit. Leave location blank to use the default location.</p>
+        <h3>{t("serializedUnits")}</h3>
+        <p>{t("serializedHint")}</p>
         {serializedRows.map((row, index) => (
           <div
             className="acquisition-row"
@@ -49,7 +53,7 @@ export function StockItemsBatchInput({
           >
             <span className="row-number">{index + 1}</span>
             <label className="acquisition-field">
-              Serial number <span aria-hidden="true">*</span>
+              {t("serialNumber")} <span aria-hidden="true">*</span>
               <input
                 required
                 value={row.serialNumber}
@@ -60,11 +64,11 @@ export function StockItemsBatchInput({
                     ),
                   )
                 }
-                placeholder="e.g. SN-OSC-001"
+                placeholder={t("serialPlaceholder")}
               />
             </label>
             <label className="acquisition-field">
-              Location override
+              {t("locationOverride")}
               <input
                 value={row.location ?? ""}
                 onChange={(event) =>
@@ -74,7 +78,7 @@ export function StockItemsBatchInput({
                     ),
                   )
                 }
-                placeholder={defaultLocation || "Default location"}
+                placeholder={defaultLocation || t("defaultLocation")}
               />
             </label>
           </div>
@@ -86,8 +90,8 @@ export function StockItemsBatchInput({
 
   return (
     <div className="acquisition-row-section">
-      <h3>Bulk kits / boxes</h3>
-      <p>Each row is one kit or box; pieces are counted individually.</p>
+      <h3>{t("bulkKits")}</h3>
+      <p>{t("bulkHint")}</p>
       {bulkKitRows.map((row, index) => (
         <div
           className="acquisition-row bulk-acquisition-row"
@@ -95,7 +99,7 @@ export function StockItemsBatchInput({
         >
           <span className="row-number">{index + 1}</span>
           <label className="acquisition-field">
-            Pieces in kit <span aria-hidden="true">*</span>
+            {t("piecesInKit")} <span aria-hidden="true">*</span>
             <input
               required
               type="number"
@@ -117,7 +121,12 @@ export function StockItemsBatchInput({
             />
           </label>
           <label className="acquisition-field">
-            Serial tag {requireBulkSerialNumber ? <span aria-hidden="true">*</span> : "(optional)"}
+            {t("serialTag")}{" "}
+            {requireBulkSerialNumber ? (
+              <span aria-hidden="true">*</span>
+            ) : (
+              t("optional")
+            )}
             <input
               required={requireBulkSerialNumber}
               value={row.serialNumber ?? ""}
@@ -128,14 +137,19 @@ export function StockItemsBatchInput({
                   ),
                 )
               }
-              placeholder="Insert tag"
+              placeholder={t("insertTag")}
             />
           </label>
         </div>
       ))}
       {duplicateWarning}
       <p className="bulk-piece-total">
-        Total pieces to add: {bulkKitRows.reduce((total, row) => total + (row.numberOfPieces || 0), 0)}
+        {t("totalPieces", {
+          count: bulkKitRows.reduce(
+            (total, row) => total + (row.numberOfPieces || 0),
+            0,
+          ),
+        })}
       </p>
     </div>
   );

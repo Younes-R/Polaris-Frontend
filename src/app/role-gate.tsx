@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useEffect, type ReactNode } from "react";
 import { useAuth, type AuthRole } from "./auth-provider";
 
@@ -42,6 +43,7 @@ function allowedRoles(pathname: string): AuthRole[] | null {
 export function RoleGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const t = useTranslations("roleGate");
   const { role, status, error, reloadProfile } = useAuth();
   const roles = allowedRoles(pathname);
 
@@ -73,27 +75,27 @@ export function RoleGate({ children }: { children: ReactNode }) {
           className="role-gate-overlay"
           role={failed || denied ? "alert" : "status"}
         >
-          {checking && <p>Checking your session…</p>}
-          {redirecting && <p>Redirecting to sign in…</p>}
+          {checking && <p>{t("checkingSession")}</p>}
+          {redirecting && <p>{t("redirecting")}</p>}
           {failed && (
             <>
-              <h1>Session could not be verified</h1>
+              <h1>{t("verificationFailed")}</h1>
               <p>{error}</p>
               <button
                 className="button secondary"
                 type="button"
                 onClick={() => void reloadProfile()}
               >
-                Retry
+                {t("retry")}
               </button>
             </>
           )}
           {denied && (
             <>
-              <h1>Access denied</h1>
-              <p>Your account does not have permission to view this page.</p>
+              <h1>{t("accessDenied")}</h1>
+              <p>{t("noPermission")}</p>
               <Link className="button secondary" href="/catalog">
-                Go to catalog
+                {t("catalog")}
               </Link>
             </>
           )}

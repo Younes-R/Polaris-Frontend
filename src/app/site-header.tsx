@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useAuth } from "./auth-provider";
 import { usePolarisStore } from "./polaris-store";
+import { LanguageToggle } from "@/components/LanguageToggle";
 
 export function SiteHeader() {
   const pathname = usePathname();
   const router = useRouter();
+  const t = useTranslations("nav");
   const { bundle } = usePolarisStore();
   const { role, status, signOut } = useAuth();
 
@@ -15,11 +18,11 @@ export function SiteHeader() {
 
   return (
     <header className="site-header">
-      <Link className="brand" href="/catalog" aria-label="Polaris catalog">
+      <Link className="brand" href="/catalog" aria-label={t("brandLabel")}>
         <span className="brand-mark">P</span>
         <span>Polaris</span>
       </Link>
-      <nav className="main-nav" aria-label="Main navigation">
+      <nav className="main-nav" aria-label={t("main")}>
         {(role === "ADMIN" || role === "LAB_MEMBER") && (
           <>
             <Link
@@ -28,7 +31,7 @@ export function SiteHeader() {
               }
               href="/catalog"
             >
-              Catalog
+              {t("catalog")}
             </Link>
             <Link
               className={
@@ -36,7 +39,7 @@ export function SiteHeader() {
               }
               href="/my-requests"
             >
-              My requests
+              {t("myRequests")}
             </Link>
           </>
         )}
@@ -48,7 +51,7 @@ export function SiteHeader() {
               }
               href="/requests"
             >
-              Request queue
+              {t("requestQueue")}
             </Link>
             <Link
               className={
@@ -56,7 +59,7 @@ export function SiteHeader() {
               }
               href="/inventory"
             >
-              Inventory
+              {t("inventory")}
             </Link>
             <Link
               className={
@@ -64,11 +67,12 @@ export function SiteHeader() {
               }
               href="/acquisitions"
             >
-              Acquisitions
+              {t("acquisitions")}
             </Link>
           </>
         )}
       </nav>
+      <LanguageToggle />
       {status === "authenticated" ? (
         <>
           {(role === "ADMIN" || role === "LAB_MEMBER") && (
@@ -77,7 +81,7 @@ export function SiteHeader() {
               type="button"
               onClick={() => router.push("/catalog#bundle")}
             >
-              Bundle <span className="count-badge">{bundle.length}</span>
+              {t("bundle")} <span className="count-badge">{bundle.length}</span>
             </button>
           )}
           <button
@@ -88,12 +92,12 @@ export function SiteHeader() {
               router.replace("/login");
             }}
           >
-            Sign out
+            {t("signOut")}
           </button>
         </>
       ) : (
         <Link className="button secondary auth-header-button" href="/login">
-          Sign in
+          {t("signIn")}
         </Link>
       )}
     </header>

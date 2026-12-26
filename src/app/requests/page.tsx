@@ -11,6 +11,7 @@ import {
   type ReviewAssignmentItemDto,
   type TrackingType,
 } from "@/lib/api";
+import { useFormatter, useTranslations } from "next-intl";
 import { useAuth } from "../auth-provider";
 
 type Decision = "APPROVED" | "REFUSED";
@@ -32,6 +33,21 @@ function getErrorMessage(error: unknown, fallback: string) {
 
 function statusClass(status: AssignmentRequestStatus) {
   return status === "CANCELED" ? "cancelled" : status.toLowerCase();
+}
+
+function statusTranslationKey(status: AssignmentRequestStatus) {
+  switch (status) {
+    case "PARTIALLY_APPROVED":
+      return "partiallyApproved";
+    case "APPROVED":
+      return "approved";
+    case "REFUSED":
+      return "refused";
+    case "CANCELED":
+      return "canceled";
+    default:
+      return "pending";
+  }
 }
 
 function createDecisionDrafts(
@@ -57,6 +73,10 @@ function getAvailableBulkQuantity(
 
 export default function RequestsPage() {
   const { role, status } = useAuth();
+  const t = useTranslations("requests");
+  const tStatus = useTranslations("statuses");
+  const format = useFormatter();
+  const tRef = useRef(t);
   const [requests, setRequests] = useState<AssignmentRequestResponse[]>([]);
   const [stockItems, setStockItems] = useState<ItemsResponse | null>(null);
   const [requestLoading, setRequestLoading] = useState(true);
@@ -76,6 +96,10 @@ export default function RequestsPage() {
   const detailController = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
+  useEffect(() => {
     if (status !== "authenticated" || role !== "ADMIN") return;
     const controller = new AbortController();
 
@@ -85,7 +109,7 @@ export default function RequestsPage() {
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setRequestListError(
-            getErrorMessage(error, "Requests could not be loaded."),
+            getErrorMessage(error, tRef.current("loadError")),
           );
         }
       })
@@ -99,7 +123,7 @@ export default function RequestsPage() {
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setInventoryError(
-            getErrorMessage(error, "Inventory availability could not be loaded."),
+            getErrorMessage(error, tRef.current("inventoryLoadError")),
           );
         }
       })
@@ -153,7 +177,7 @@ export default function RequestsPage() {
     } catch (error) {
       if (!controller.signal.aborted) {
         setDetailsError(
-          getErrorMessage(error, "Request details could not be loaded."),
+          getErrorMessage(error, tRef.current("detailsLoadError")),
         );
       }
     } finally {
@@ -323,10 +347,9 @@ export default function RequestsPage() {
       setDetailsError("");
     } else {
       setDetailsError(
-        `The request could not be refreshed: ${getErrorMessage(
-          requestResult.reason,
-          "Unknown error.",
-        )}`,
+        t("requestRefreshError", {
+          error: getErrorMessage(requestResult.reason, t("unknownError")),
+        }),
       );
     }
 
@@ -335,10 +358,9 @@ export default function RequestsPage() {
       setInventoryError("");
     } else {
       setInventoryError(
-        `Inventory availability could not be refreshed: ${getErrorMessage(
-          itemsResult.reason,
-          "Unknown error.",
-        )}`,
+        t("inventoryRefreshFailure", {
+          error: getErrorMessage(itemsResult.reason, t("unknownError")),
+        }),
       );
     }
   }
@@ -408,16 +430,16 @@ export default function RequestsPage() {
       } catch (error) {
         const message = getErrorMessage(
           error,
-          "Inventory availability could not be refreshed.",
+          t("inventoryRefreshError"),
         );
         setInventoryError(message);
         setReviewError(
-          `Decisions were saved, but inventory could not be refreshed: ${message}`,
+          t("decisionsSavedButInventoryFailed", { error: message }),
         );
       }
     } catch (error) {
       setReviewError(
-        getErrorMessage(error, "The decisions could not be saved."),
+        getErrorMessage(error, t("saveError")),
       );
       if (error instanceof ApiError && error.isConflict) {
         await refreshAfterConflict(selectedId);
@@ -433,41 +455,43 @@ export default function RequestsPage() {
     <div className="requests-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">Lab operations</p>
-          <h1>Request queue</h1>
+          <p className="eyebrow">{t("eyebrow")}</p>
+          <h1>{t("title")}</h1>
         </div>
       </div>
 
       <div className="catalog-toolbar">
         <label className="search-field">
-          <span className="sr-only">Search requests</span>
+          <span className="sr-only">{t("searchLabel")}</span>
           <input
             type="search"
-            placeholder="Search user ID or purpose..."
+            placeholder={t("searchPlaceholder")}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
         </label>
         <select
           className="filter-select"
-          aria-label="Filter requests by status"
+          aria-label={t("filterLabel")}
           value={statusFilter}
           onChange={(event) =>
             setStatusFilter(event.target.value as StatusFilter)
           }
         >
-          <option value="PENDING">Pending</option>
-          <option value="ALL">All statuses</option>
-          <option value="PARTIALLY_APPROVED">Partially approved</option>
-          <option value="APPROVED">Approved</option>
-          <option value="REFUSED">Refused</option>
-          <option value="CANCELED">Canceled</option>
+          <option value="PENDING">{tStatus("pending")}</option>
+          <option value="ALL">{t("allStatuses")}</option>
+          <option value="PARTIALLY_APPROVED">
+            {tStatus("partiallyApproved")}
+          </option>
+          <option value="APPROVED">{tStatus("approved")}</option>
+          <option value="REFUSED">{tStatus("refused")}</option>
+          <option value="CANCELED">{tStatus("canceled")}</option>
         </select>
       </div>
 
       {inventoryError && (
         <p className="form-error" role="alert">
-          Inventory availability: {inventoryError}
+          {t("inventoryAvailability", { error: inventoryError })}
         </p>
       )}
 
@@ -478,11 +502,11 @@ export default function RequestsPage() {
           </p>
         ) : requestLoading ? (
           <div className="empty-state compact">
-            <h3>Loading requests…</h3>
+            <h3>{t("loading")}</h3>
           </div>
         ) : filtered.length === 0 ? (
           <div className="empty-state compact">
-            <h3>No requests match this view</h3>
+            <h3>{t("noMatches")}</h3>
           </div>
         ) : (
           filtered.map((request) => (
@@ -498,22 +522,28 @@ export default function RequestsPage() {
                 <p className="request-id">
                   REQ-{request.ResourceAssignmentRequestId}
                 </p>
-                <strong>User #{request.userId}</strong>
+                <strong>{t("user", { id: request.userId })}</strong>
                 <span>{request.location}</span>
               </div>
               <div className="queue-purpose">
                 <strong>{request.purpose}</strong>
                 <span>
-                  {request.assignmentRequestItems.length} line items
+                  {t("lineItems", {
+                    count: request.assignmentRequestItems.length,
+                  })}
                 </span>
               </div>
               <div className="queue-dates">
                 <span>
-                  Needed {new Date(request.neededByDate).toLocaleDateString()}
+                  {t("needed", {
+                    date: format.dateTime(new Date(request.neededByDate), {
+                      dateStyle: "medium",
+                    }),
+                  })}
                 </span>
               </div>
               <span className={`status-badge ${statusClass(request.status)}`}>
-                {request.status.replace("_", " ").toLowerCase()}
+                {tStatus(statusTranslationKey(request.status))}
               </span>
             </button>
           ))
@@ -525,22 +555,22 @@ export default function RequestsPage() {
           <button
             className="sheet-backdrop"
             type="button"
-            aria-label="Close request"
+            aria-label={t("closeRequest")}
             onClick={closeRequest}
           />
           <aside
             className="bundle-sheet review-sheet"
-            aria-label="Request details"
+            aria-label={t("requestDetails")}
           >
             <div className="sheet-header">
               <div>
                 <p className="eyebrow">REQ-{selectedId}</p>
-                <h2>Review request</h2>
+                <h2>{t("reviewTitle")}</h2>
               </div>
               <button
                 className="icon-button"
                 type="button"
-                aria-label="Close"
+                aria-label={t("closeRequest")}
                 onClick={closeRequest}
               >
                 x
@@ -549,7 +579,7 @@ export default function RequestsPage() {
             <div className="review-content">
               {detailsLoading && (
                 <div className="empty-state compact">
-                  <h3>Loading request details…</h3>
+                  <h3>{t("loadingDetails")}</h3>
                 </div>
               )}
               {detailsError && (
@@ -561,32 +591,38 @@ export default function RequestsPage() {
                 <>
                   <div className="review-meta">
                     <div>
-                      <span>Requester</span>
-                      <strong>User #{selectedRequest.userId}</strong>
+                      <span>{t("requester")}</span>
+                      <strong>{t("user", { id: selectedRequest.userId })}</strong>
                     </div>
                     <span
                       className={`status-badge ${statusClass(
                         selectedRequest.status,
                       )}`}
                     >
-                      {selectedRequest.status.replace("_", " ").toLowerCase()}
+                      {tStatus(statusTranslationKey(selectedRequest.status))}
                     </span>
                   </div>
                   <div className="review-purpose">
-                    <span>Purpose</span>
+                    <span>{t("purpose")}</span>
                     <strong>{selectedRequest.purpose}</strong>
-                    <small>Location: {selectedRequest.location}</small>
                     <small>
-                      Needed by{" "}
-                      {new Date(
-                        selectedRequest.neededByDate,
-                      ).toLocaleDateString()}
+                      {t("location", { location: selectedRequest.location })}
                     </small>
                     <small>
-                      Return by{" "}
-                      {new Date(
-                        selectedRequest.returnDate,
-                      ).toLocaleDateString()}
+                      {t("neededBy", {
+                        date: format.dateTime(
+                          new Date(selectedRequest.neededByDate),
+                          { dateStyle: "medium" },
+                        ),
+                      })}
+                    </small>
+                    <small>
+                      {t("returnBy", {
+                        date: format.dateTime(
+                          new Date(selectedRequest.returnDate),
+                          { dateStyle: "medium" },
+                        ),
+                      })}
                     </small>
                   </div>
 
@@ -629,16 +665,21 @@ export default function RequestsPage() {
                             <div>
                               <strong>{item.resourceModel.name}</strong>
                               <span>
-                                Requested: {item.requestedQuantity}{" "}
-                                {trackingType === "SERIALIZED"
-                                  ? "units"
-                                  : "pieces"}
+                                {t("requested", {
+                                  count: item.requestedQuantity,
+                                  unit:
+                                    trackingType === "SERIALIZED"
+                                      ? t("serializedUnits")
+                                      : t("bulkPieces"),
+                                })}
                               </span>
                             </div>
                             <span
                               className={`tracking-badge ${trackingType.toLowerCase()}`}
                             >
-                              {trackingType.toLowerCase()}
+                              {trackingType === "SERIALIZED"
+                                ? t("serialized")
+                                : t("bulk")}
                             </span>
                           </div>
 
@@ -647,7 +688,7 @@ export default function RequestsPage() {
                               <span
                                 className={`status-badge small ${item.status.toLowerCase()}`}
                               >
-                                {item.status.toLowerCase()}
+                                {tStatus(statusTranslationKey(item.status))}
                               </span>
                             </div>
                           ) : (
@@ -658,16 +699,15 @@ export default function RequestsPage() {
                                 availableSerialized.length <
                                   item.requestedQuantity && (
                                   <p className="out-of-stock" role="status">
-                                    {availableSerialized.length} of{" "}
-                                    {item.requestedQuantity} serialized units
-                                    are available; this request must be
-                                    fulfilled in full.
+                                    {t("outOfStock", {
+                                      available: availableSerialized.length,
+                                      requested: item.requestedQuantity,
+                                    })}
                                   </p>
                                 )}
                               {inventoryError && (
                                 <p className="form-error" role="alert">
-                                  Stock choices are unavailable until inventory
-                                  reloads.
+                                  {t("stockChoicesUnavailable")}
                                 </p>
                               )}
                               <div className="decision-actions">
@@ -686,7 +726,7 @@ export default function RequestsPage() {
                                     )
                                   }
                                 >
-                                  Approve
+                                  {t("approve")}
                                 </button>
                                 <button
                                   className={
@@ -702,7 +742,7 @@ export default function RequestsPage() {
                                     )
                                   }
                                 >
-                                  Refuse
+                                  {t("refuse")}
                                 </button>
                               </div>
 
@@ -742,10 +782,10 @@ export default function RequestsPage() {
                                       );
                                     })}
                                     <small>
-                                      Select exactly {item.requestedQuantity}{" "}
-                                      units (
-                                      {draft.serialiazedStockIds.length}{" "}
-                                      selected).
+                                      {t("selectExactly", {
+                                        count: item.requestedQuantity,
+                                        selected: draft.serialiazedStockIds.length,
+                                      })}
                                     </small>
                                   </div>
                                 )}
@@ -754,10 +794,12 @@ export default function RequestsPage() {
                                 trackingType === "BULK" && (
                                   <div className="bulk-controls">
                                     <span>
-                                      Available: {availableBulk} pieces
+                                      {t("availablePieces", {
+                                        count: availableBulk,
+                                      })}
                                     </span>
                                     <label>
-                                      Approved quantity
+                                      {t("approvedQuantity")}
                                       <input
                                         type="number"
                                         min="1"
@@ -779,8 +821,7 @@ export default function RequestsPage() {
                                       item.resourceModel
                                         .lowQuantityThreshold && (
                                       <p className="low-stock">
-                                        Low-stock warning: remaining quantity
-                                        will drop below threshold.
+                                        {t("lowStockWarning")}
                                       </p>
                                     )}
                                   </div>
@@ -788,7 +829,7 @@ export default function RequestsPage() {
 
                               {decision === "REFUSED" && (
                                 <label className="refusal-field">
-                                  Refusal reason (optional)
+                                  {t("refusalReason")}
                                   <input
                                     value={draft.refusalReason}
                                     onChange={(event) =>
@@ -797,7 +838,7 @@ export default function RequestsPage() {
                                         event.target.value,
                                       )
                                     }
-                                    placeholder="Reason for refusal"
+                                    placeholder={t("refusalPlaceholder")}
                                   />
                                 </label>
                               )}
@@ -820,7 +861,7 @@ export default function RequestsPage() {
                       disabled={!hasValidDecision || saving}
                       onClick={save}
                     >
-                      {saving ? "Saving…" : "Save decisions"}
+                      {saving ? t("saving") : t("saveDecisions")}
                     </button>
                   )}
                 </>

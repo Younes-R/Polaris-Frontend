@@ -2,9 +2,11 @@
 
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { API_BASE_URL } from "@/lib/api";
 import { useAuth, type AuthRole } from "../auth-provider";
 import LoginErrorBanner from "./login-error-banner";
+import { LanguageToggle } from "@/components/LanguageToggle";
 
 function getDestination(role: AuthRole) {
   const returnTo = new URLSearchParams(window.location.search).get("returnTo");
@@ -35,6 +37,7 @@ function getDestination(role: AuthRole) {
 
 export default function LoginPage() {
   const router = useRouter();
+  const t = useTranslations("auth");
   const { role, status, signIn } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -57,7 +60,7 @@ export default function LoginPage() {
       router.replace(getDestination(authenticatedRole));
     } catch (loginError) {
       setError(
-        loginError instanceof Error ? loginError.message : "Sign in failed. Check your credentials and try again.",
+        loginError instanceof Error ? loginError.message : t("loginFallback"),
       );
     } finally {
       setSubmitting(false);
@@ -66,10 +69,11 @@ export default function LoginPage() {
 
   return (
     <section className="login-page">
+      <LanguageToggle />
       <div className="login-card">
-        <p className="eyebrow">Polaris Lab Inventory</p>
-        <h1>Sign in</h1>
-        <p>Use your lab account to continue.</p>
+        <p className="eyebrow">{t("loginEyebrow")}</p>
+        <h1>{t("loginTitle")}</h1>
+        <p>{t("loginDescription")}</p>
         <Suspense fallback={null}>
           <LoginErrorBanner />
         </Suspense>
@@ -78,7 +82,7 @@ export default function LoginPage() {
           onSubmit={handleSubmit}
         >
           <label className="acquisition-field">
-            Email
+            {t("email")}
             <input
               required
               type="email"
@@ -88,7 +92,7 @@ export default function LoginPage() {
             />
           </label>
           <label className="acquisition-field">
-            Password
+            {t("password")}
             <input
               required
               minLength={8}
@@ -111,14 +115,14 @@ export default function LoginPage() {
             type="submit"
             disabled={submitting}
           >
-            {submitting ? "Signing in…" : "Sign in"}
+            {submitting ? t("signingIn") : t("signIn")}
           </button>
         </form>
         <a
           href={`${API_BASE_URL}/auth/google`}
           className="button secondary google-sign-in"
         >
-          Sign in with Google
+          {t("googleSignIn")}
         </a>
       </div>
     </section>
