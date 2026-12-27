@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { API_BASE_URL } from "@/lib/api";
@@ -30,7 +31,7 @@ function getDestination(role: AuthRole) {
 
   return role === "ADMIN" && (adminRoute || memberRoute)
     ? returnTo
-    : role === "LAB_MEMBER" && memberRoute
+    : (role === "LAB_MEMBER" || role === "INTERN") && memberRoute
       ? returnTo
       : "/catalog";
 }
@@ -124,6 +125,10 @@ export default function LoginPage() {
         >
           {t("googleSignIn")}
         </a>
+        <p className="auth-account-link">
+          {t("noAccountYet")}{" "}
+          <Link href="/register">{t("createAccountLink")}</Link>
+        </p>
       </div>
     </section>
   );

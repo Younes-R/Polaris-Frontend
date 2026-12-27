@@ -5,6 +5,14 @@ export type LoginDto = {
   password: string;
 };
 
+export type RegisterPayload = {
+  firstName: string;
+  lastName: string;
+  email: string;
+  password: string;
+  phoneNumber: number;
+};
+
 export type GoogleExchangeDto = {
   code: string;
 };
@@ -19,6 +27,13 @@ export function createAuthClient(request: ApiRequest) {
       return request<unknown>("/auth/login", {
         method: "POST",
         body: JSON.stringify(body),
+      });
+    },
+
+    register(payload: RegisterPayload) {
+      return request<unknown>("/auth/register", {
+        method: "POST",
+        body: JSON.stringify(payload),
       });
     },
 

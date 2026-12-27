@@ -37,6 +37,10 @@ function statusClass(status: AssignmentRequestStatus) {
 
 function statusTranslationKey(status: AssignmentRequestStatus) {
   switch (status) {
+    case "PENDING_SUPERVISOR":
+      return "pendingSupervisor";
+    case "PENDING_ADMIN":
+      return "pendingAdmin";
     case "PARTIALLY_APPROVED":
       return "partiallyApproved";
     case "APPROVED":
@@ -100,7 +104,12 @@ export default function RequestsPage() {
   }, [t]);
 
   useEffect(() => {
-    if (status !== "authenticated" || role !== "ADMIN") return;
+    if (
+      status !== "authenticated" ||
+      (role !== "ADMIN" && role !== "LAB_MEMBER")
+    ) {
+      return;
+    }
     const controller = new AbortController();
 
     apiClient.assignments
@@ -137,7 +146,12 @@ export default function RequestsPage() {
   const query = search.trim().toLowerCase();
   const filtered = requests.filter((request) => {
     const matchesStatus =
-      statusFilter === "ALL" || request.status === statusFilter;
+      statusFilter === "ALL" ||
+      (statusFilter === "PENDING" &&
+        (request.status === "PENDING" ||
+          request.status === "PENDING_SUPERVISOR" ||
+          request.status === "PENDING_ADMIN")) ||
+      request.status === statusFilter;
     const matchesSearch =
       `user ${request.userId}`.includes(query) ||
       String(request.userId).includes(query) ||
@@ -365,6 +379,39 @@ export default function RequestsPage() {
     }
   }
 
+  async function supervisorReview(
+    decision: "APPROVE" | "REFUSE",
+  ) {
+    if (selectedId === null || saving) return;
+    setSaving(true);
+    setReviewError("");
+    try {
+      const updated = await apiClient.assignments.supervisorReview(
+        selectedId,
+        decision,
+      );
+      setSelectedRequest(updated);
+      setRequests((current) =>
+        current.map((request) =>
+          request.ResourceAssignmentRequestId === selectedId
+            ? updated
+            : request,
+        ),
+      );
+    } catch (error) {
+      setReviewError(
+        getErrorMessage(
+          error,
+          decision === "APPROVE"
+            ? t("supervisorApproveError")
+            : t("supervisorRefuseError"),
+        ),
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function save() {
     if (selectedId === null || !hasValidDecision || saving) return;
 
@@ -479,6 +526,10 @@ export default function RequestsPage() {
           }
         >
           <option value="PENDING">{tStatus("pending")}</option>
+          <option value="PENDING_SUPERVISOR">
+            {tStatus("pendingSupervisor")}
+          </option>
+          <option value="PENDING_ADMIN">{tStatus("pendingAdmin")}</option>
           <option value="ALL">{t("allStatuses")}</option>
           <option value="PARTIALLY_APPROVED">
             {tStatus("partiallyApproved")}
@@ -646,7 +697,10 @@ export default function RequestsPage() {
                       );
                       const decision = draft.decision;
                       const isPending =
-                        item.status === "PENDING" && !readOnly;
+                        role === "ADMIN" &&
+                        item.status === "PENDING" &&
+                        selectedRequest?.status !== "PENDING_SUPERVISOR" &&
+                        !readOnly;
                       const canApprove =
                         !inventoryLoading &&
                         !inventoryError &&
@@ -854,16 +908,39 @@ export default function RequestsPage() {
                       {reviewError}
                     </p>
                   )}
-                  {!readOnly && (
-                    <button
-                      className="button primary submit-button"
-                      type="button"
-                      disabled={!hasValidDecision || saving}
-                      onClick={save}
-                    >
-                      {saving ? t("saving") : t("saveDecisions")}
-                    </button>
-                  )}
+                  {role === "LAB_MEMBER" &&
+                    selectedRequest?.status === "PENDING_SUPERVISOR" && (
+                      <div className="decision-actions submit-button">
+                        <button
+                          className="button primary"
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void supervisorReview("APPROVE")}
+                        >
+                          {saving ? t("supervisorSaving") : t("supervisorApprove")}
+                        </button>
+                        <button
+                          className="decision-button danger"
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void supervisorReview("REFUSE")}
+                        >
+                          {t("supervisorRefuse")}
+                        </button>
+                      </div>
+                    )}
+                  {role === "ADMIN" &&
+                    !readOnly &&
+                    selectedRequest?.status !== "PENDING_SUPERVISOR" && (
+                      <button
+                        className="button primary submit-button"
+                        type="button"
+                        disabled={!hasValidDecision || saving}
+                        onClick={save}
+                      >
+                        {saving ? t("saving") : t("saveDecisions")}
+                      </button>
+                    )}
                 </>
               )}
             </div>

@@ -5,6 +5,7 @@ import { createAssignmentsClient } from "./assignments.client";
 import { createFlow3Client } from "./flow3.client";
 import { createItemsClient } from "./items.client";
 import { createResourcesClient } from "./resources.client";
+import { createUsersClient } from "./users.client";
 
 export { ApiError, createHttpClient } from "./http";
 export { createAuthClient } from "./auth.client";
@@ -13,6 +14,7 @@ export type {
   GoogleExchangeDto,
   GoogleExchangeResponse,
   LoginDto,
+  RegisterPayload,
 } from "./auth.client";
 export type {
   ApiRequest,
@@ -29,6 +31,8 @@ export { createItemsClient } from "./items.client";
 export type { ItemsClient } from "./items.client";
 export { createResourcesClient } from "./resources.client";
 export type { ResourcesClient } from "./resources.client";
+export { createUsersClient } from "./users.client";
+export type { UsersClient } from "./users.client";
 export * from "./types";
 
 const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
@@ -47,4 +51,5 @@ export const apiClient = {
   assignments: createAssignmentsClient(request),
   flow3: createFlow3Client(request),
   items: createItemsClient(request),
+  users: createUsersClient(request),
 };

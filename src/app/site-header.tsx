@@ -23,7 +23,7 @@ export function SiteHeader() {
         <span>Polaris</span>
       </Link>
       <nav className="main-nav" aria-label={t("main")}>
-        {(role === "ADMIN" || role === "LAB_MEMBER") && (
+        {(role === "ADMIN" || role === "LAB_MEMBER" || role === "INTERN") && (
           <>
             <Link
               className={
@@ -42,6 +42,16 @@ export function SiteHeader() {
               {t("myRequests")}
             </Link>
           </>
+        )}
+        {role === "LAB_MEMBER" && (
+          <Link
+            className={
+              pathname === "/requests" ? "nav-link active" : "nav-link"
+            }
+            href="/requests"
+          >
+            {t("requestQueue")}
+          </Link>
         )}
         {role === "ADMIN" && (
           <>
@@ -69,13 +79,19 @@ export function SiteHeader() {
             >
               {t("acquisitions")}
             </Link>
+            <Link
+              className={pathname === "/users" ? "nav-link active" : "nav-link"}
+              href="/users"
+            >
+              {t("accounts")}
+            </Link>
           </>
         )}
       </nav>
       <LanguageToggle />
       {status === "authenticated" ? (
         <>
-          {(role === "ADMIN" || role === "LAB_MEMBER") && (
+          {(role === "ADMIN" || role === "LAB_MEMBER" || role === "INTERN") && (
             <button
               className="bundle-button"
               type="button"

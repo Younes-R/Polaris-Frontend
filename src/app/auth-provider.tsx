@@ -18,7 +18,11 @@ import {
 } from "@/lib/auth/session";
 import { useRouter } from "next/navigation";
 
-export type AuthRole = "ADMIN" | "LAB_MEMBER";
+export type AuthRole =
+  | "ADMIN"
+  | "LAB_MEMBER"
+  | "WAITING_ASSIGNMENT"
+  | "INTERN";
 type AuthStatus = "loading" | "authenticated" | "unauthenticated" | "error";
 
 type AuthContextValue = {
@@ -53,7 +57,10 @@ function getRole(profile: unknown): AuthRole {
     const roles = Array.isArray(candidate) ? candidate : [candidate];
     const role = roles.find(
       (value): value is AuthRole =>
-        value === "ADMIN" || value === "LAB_MEMBER",
+        value === "ADMIN" ||
+        value === "LAB_MEMBER" ||
+        value === "WAITING_ASSIGNMENT" ||
+        value === "INTERN",
     );
     if (role) return role;
   }

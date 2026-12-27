@@ -7,6 +7,13 @@ import type { ApiRequest } from "./http";
 
 export function createResourcesClient(request: ApiRequest) {
   return {
+    getResourceById(resourceId: number | string, signal?: AbortSignal) {
+      return request<ResourceModelResponse>(`/resources/${resourceId}`, {
+        method: "GET",
+        signal,
+      });
+    },
+
     listWithStock(signal?: AbortSignal) {
       return request<ResourceWithStockResponse[]>("/resources/with-stock", {
         method: "GET",

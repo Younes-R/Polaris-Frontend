@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -53,7 +54,9 @@ export default function CatalogPage() {
   useEffect(() => {
     if (
       status !== "authenticated" ||
-      (role !== "ADMIN" && role !== "LAB_MEMBER")
+      (role !== "ADMIN" &&
+        role !== "LAB_MEMBER" &&
+        role !== "INTERN")
     ) {
       return;
     }
@@ -442,6 +445,7 @@ function ResourceCard({
   onAdd: () => void;
 }) {
   const t = useTranslations("catalog");
+  const tResourceDetail = useTranslations("resourceDetail");
   const tCommon = useTranslations("common");
   const [addedFeedback, setAddedFeedback] = useState<AddedFeedback | null>(
     null,
@@ -496,8 +500,13 @@ function ResourceCard({
         </span>
       </div>
       <div>
-        <h2>{resource.name}</h2>
+        <h2>
+          <Link href={`/catalog/${resource.id}`}>{resource.name}</Link>
+        </h2>
         <p>{resource.description}</p>
+        <Link className="text-button" href={`/catalog/${resource.id}`}>
+          {tResourceDetail("viewDetails")}
+        </Link>
       </div>
       <div className="resource-actions">
         <label>

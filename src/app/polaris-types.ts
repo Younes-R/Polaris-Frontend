@@ -33,7 +33,14 @@ export type AssignmentRequestItem = {
 export type AssignmentRequest = {
   id: string;
   userId: string;
-  status: "pending" | "partially_approved" | "approved" | "refused" | "cancelled";
+  status:
+    | "pending"
+    | "pending_supervisor"
+    | "pending_admin"
+    | "partially_approved"
+    | "approved"
+    | "refused"
+    | "cancelled";
   purpose: string;
   location?: string;
   neededByDate?: string;
@@ -43,6 +50,7 @@ export type AssignmentRequest = {
   requesterName?: string;
   requesterEmail?: string;
   reviewedByUserId?: string;
+  reviewedByUserId2?: string;
 };
 
 export type SerializedUnit = {

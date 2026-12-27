@@ -37,6 +37,7 @@
     "inventory": "Inventory",
     "acquisitions": "Acquisitions",
     "bundle": "Bundle",
+    "accounts": "Accounts",
     "signIn": "Sign in",
     "signOut": "Sign out"
   },
@@ -55,6 +56,25 @@
     "signingIn": "Signing in…",
     "googleSignIn": "Sign in with Google",
     "loginFallback": "Sign in failed. Check your credentials and try again.",
+    "registerTitle": "Create your account",
+    "registerSubtitle": "Register for access to the Polaris lab inventory.",
+    "firstNameLabel": "First name",
+    "lastNameLabel": "Last name",
+    "emailLabel": "Email",
+    "phoneNumberLabel": "Phone number",
+    "passwordLabel": "Password",
+    "confirmPasswordLabel": "Confirm password",
+    "createAccountButton": "Create account",
+    "creatingAccount": "Creating account…",
+    "passwordMismatchError": "The passwords do not match.",
+    "emailAlreadyInUseError": "An account with this email address already exists.",
+    "registerGenericError": "Your account could not be created. Please try again.",
+    "registerSuccessTitle": "Account created",
+    "registerSuccessMessage": "Your account is awaiting role assignment (WAITING_ASSIGNMENT) by an administrator. You can sign in after your role has been assigned.",
+    "alreadyHaveAccount": "Already have an account?",
+    "signInLink": "Sign in",
+    "noAccountYet": "Don’t have an account?",
+    "createAccountLink": "Create one",
     "callbackLoadingTitle": "Completing Google sign-in",
     "callbackLoading": "Please wait while we finish signing you in.",
     "callbackFailureTitle": "Google sign-in failed",
@@ -73,7 +93,10 @@
     "accessDenied": "Access denied",
     "noPermission": "Your account does not have permission to view this page.",
     "catalog": "Go to catalog",
-    "retry": "Retry"
+    "retry": "Retry",
+    "waitingAssignmentTitle": "Account awaiting role assignment",
+    "waitingAssignmentDescription": "An administrator must assign your account a role before you can access Polaris.",
+    "signOut": "Sign out"
   },
   "catalog": {
     "eyebrow": "Lab inventory",
@@ -127,6 +150,25 @@
     "invalidBundleItem": "One or more bundle items have invalid resource details.",
     "addItemBeforeSubmit": "Add at least one item before submitting."
   },
+  "resourceDetail": {
+    "viewDetails": "View details",
+    "backToCatalog": "Back to catalog",
+    "descriptionLabel": "Description",
+    "trackingTypeLabel": "Tracking type",
+    "lowStockThresholdLabel": "Low-stock threshold",
+    "createdAtLabel": "Created",
+    "stockDetailsTitle": "Stock details",
+    "serialNumberLabel": "Serial number",
+    "locationLabel": "Location",
+    "stateLabel": "State",
+    "quantityLabel": "Quantity",
+    "noStockAvailable": "No stock details are available.",
+    "loadingResource": "Loading resource…",
+    "resourceNotFoundTitle": "Resource not found",
+    "resourceNotFoundMessage": "This resource does not exist or its identifier is invalid.",
+    "resourceLoadError": "The resource could not be loaded.",
+    "retry": "Try again"
+  },
   "myRequests": {
     "eyebrow": "Your activity",
     "title": "My requests",
@@ -152,6 +194,8 @@
   },
   "statuses": {
     "pending": "Pending",
+    "pendingSupervisor": "Pending supervisor",
+    "pendingAdmin": "Pending admin",
     "partiallyApproved": "Partially approved",
     "approved": "Approved",
     "refused": "Refused",
@@ -161,6 +205,27 @@
     "inMaintenance": "In maintenance",
     "assigned": "Assigned",
     "available": "Available"
+  },
+  "roles": {
+    "WAITING_ASSIGNMENT": "Waiting for assignment",
+    "INTERN": "Intern",
+    "LAB_MEMBER": "Lab member",
+    "ADMIN": "Administrator"
+  },
+  "users": {
+    "eyebrow": "Administration",
+    "title": "Account management",
+    "loading": "Loading accounts…",
+    "loadError": "The account list could not be loaded.",
+    "saveError": "The account role could not be updated.",
+    "saving": "Saving…",
+    "save": "Save",
+    "role": "Role",
+    "supervisor": "Supervisor",
+    "currentSupervisor": "Current supervisor",
+    "selectSupervisor": "Select a lab member",
+    "supervisorRequired": "An intern must have a lab-member supervisor.",
+    "none": "None"
   },
   "requests": {
     "eyebrow": "Lab operations",
@@ -209,7 +274,12 @@
     "decisionsSavedButInventoryFailed": "Decisions were saved, but inventory could not be refreshed: {error}",
     "saveError": "The decisions could not be saved.",
     "saving": "Saving…",
-    "saveDecisions": "Save decisions"
+    "saveDecisions": "Save decisions",
+    "supervisorApprove": "Approve for admin review",
+    "supervisorRefuse": "Refuse",
+    "supervisorSaving": "Submitting…",
+    "supervisorApproveError": "The supervisor approval could not be submitted.",
+    "supervisorRefuseError": "The supervisor refusal could not be submitted."
   },
   "inventory": {
     "eyebrow": "Stock overview",

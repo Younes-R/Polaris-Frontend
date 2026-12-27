@@ -37,6 +37,7 @@
     "inventory": "Inventaire",
     "acquisitions": "Acquisitions",
     "bundle": "Panier",
+    "accounts": "Comptes",
     "signIn": "Se connecter",
     "signOut": "Se déconnecter"
   },
@@ -55,6 +56,25 @@
     "signingIn": "Connexion en cours…",
     "googleSignIn": "Se connecter avec Google",
     "loginFallback": "Échec de la connexion. Vérifiez vos identifiants et réessayez.",
+    "registerTitle": "Créer votre compte",
+    "registerSubtitle": "Inscrivez-vous pour accéder à l’inventaire du laboratoire Polaris.",
+    "firstNameLabel": "Prénom",
+    "lastNameLabel": "Nom",
+    "emailLabel": "E-mail",
+    "phoneNumberLabel": "Numéro de téléphone",
+    "passwordLabel": "Mot de passe",
+    "confirmPasswordLabel": "Confirmer le mot de passe",
+    "createAccountButton": "Créer un compte",
+    "creatingAccount": "Création du compte…",
+    "passwordMismatchError": "Les mots de passe ne correspondent pas.",
+    "emailAlreadyInUseError": "Un compte avec cette adresse e-mail existe déjà.",
+    "registerGenericError": "Impossible de créer votre compte. Veuillez réessayer.",
+    "registerSuccessTitle": "Compte créé",
+    "registerSuccessMessage": "Votre compte est en attente d’attribution d’un rôle (WAITING_ASSIGNMENT) par un administrateur. Vous pourrez vous connecter une fois votre rôle attribué.",
+    "alreadyHaveAccount": "Vous avez déjà un compte ?",
+    "signInLink": "Se connecter",
+    "noAccountYet": "Vous n’avez pas de compte ?",
+    "createAccountLink": "Créer un compte",
     "callbackLoadingTitle": "Connexion Google en cours",
     "callbackLoading": "Veuillez patienter pendant la finalisation de la connexion.",
     "callbackFailureTitle": "Échec de la connexion Google",
@@ -73,7 +93,10 @@
     "accessDenied": "Accès refusé",
     "noPermission": "Votre compte n’est pas autorisé à consulter cette page.",
     "catalog": "Aller au catalogue",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "waitingAssignmentTitle": "Compte en attente d’affectation",
+    "waitingAssignmentDescription": "Un administrateur doit attribuer un rôle à votre compte avant que vous puissiez accéder à Polaris.",
+    "signOut": "Se déconnecter"
   },
   "catalog": {
     "eyebrow": "Inventaire du laboratoire",
@@ -127,6 +150,25 @@
     "invalidBundleItem": "Les détails d’une ou plusieurs ressources du panier sont invalides.",
     "addItemBeforeSubmit": "Ajoutez au moins un article avant l’envoi."
   },
+  "resourceDetail": {
+    "viewDetails": "Voir les détails",
+    "backToCatalog": "Retour au catalogue",
+    "descriptionLabel": "Description",
+    "trackingTypeLabel": "Type de suivi",
+    "lowStockThresholdLabel": "Seuil de stock bas",
+    "createdAtLabel": "Créée le",
+    "stockDetailsTitle": "Détails du stock",
+    "serialNumberLabel": "Numéro de série",
+    "locationLabel": "Emplacement",
+    "stateLabel": "État",
+    "quantityLabel": "Quantité",
+    "noStockAvailable": "Aucun détail de stock n’est disponible.",
+    "loadingResource": "Chargement de la ressource…",
+    "resourceNotFoundTitle": "Ressource introuvable",
+    "resourceNotFoundMessage": "Cette ressource n’existe pas ou son identifiant est invalide.",
+    "resourceLoadError": "Impossible de charger la ressource.",
+    "retry": "Réessayer"
+  },
   "myRequests": {
     "eyebrow": "Votre activité",
     "title": "Mes demandes",
@@ -152,6 +194,8 @@
   },
   "statuses": {
     "pending": "En attente",
+    "pendingSupervisor": "En attente du superviseur",
+    "pendingAdmin": "En attente de l’administrateur",
     "partiallyApproved": "Partiellement approuvée",
     "approved": "Approuvée",
     "refused": "Refusée",
@@ -161,6 +205,27 @@
     "inMaintenance": "En maintenance",
     "assigned": "Attribuée",
     "available": "Disponible"
+  },
+  "roles": {
+    "WAITING_ASSIGNMENT": "En attente d’affectation",
+    "INTERN": "Stagiaire",
+    "LAB_MEMBER": "Membre du laboratoire",
+    "ADMIN": "Administrateur"
+  },
+  "users": {
+    "eyebrow": "Administration",
+    "title": "Gestion des comptes",
+    "loading": "Chargement des comptes…",
+    "loadError": "Impossible de charger la liste des comptes.",
+    "saveError": "Impossible de mettre à jour le rôle du compte.",
+    "saving": "Enregistrement…",
+    "save": "Enregistrer",
+    "role": "Rôle",
+    "supervisor": "Superviseur",
+    "currentSupervisor": "Superviseur actuel",
+    "selectSupervisor": "Sélectionner un membre du laboratoire",
+    "supervisorRequired": "Un stagiaire doit avoir un membre du laboratoire comme superviseur.",
+    "none": "Aucun"
   },
   "requests": {
     "eyebrow": "Opérations du laboratoire",
@@ -209,7 +274,12 @@
     "decisionsSavedButInventoryFailed": "Les décisions ont été enregistrées, mais l’inventaire n’a pas pu être actualisé : {error}",
     "saveError": "Impossible d’enregistrer les décisions.",
     "saving": "Enregistrement…",
-    "saveDecisions": "Enregistrer les décisions"
+    "saveDecisions": "Enregistrer les décisions",
+    "supervisorApprove": "Approuver pour revue administrative",
+    "supervisorRefuse": "Refuser",
+    "supervisorSaving": "Envoi…",
+    "supervisorApproveError": "Impossible d’envoyer l’approbation du superviseur.",
+    "supervisorRefuseError": "Impossible d’envoyer le refus du superviseur."
   },
   "inventory": {
     "eyebrow": "Vue d’ensemble du stock",

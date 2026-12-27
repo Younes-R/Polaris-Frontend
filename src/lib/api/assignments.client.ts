@@ -7,6 +7,7 @@ import type {
   AssignmentRequestStatus,
   CreateAssignmentDto,
   ReviewAssignmentRequestDto,
+  SupervisorReviewDecision,
 } from "./types";
 
 export type AssignmentRequestQuery = {
@@ -63,6 +64,16 @@ export function createAssignmentsClient(request: ApiRequest) {
         {
           method: "POST",
           body: JSON.stringify(body),
+        },
+      );
+    },
+
+    supervisorReview(requestId: number, decision: SupervisorReviewDecision) {
+      return request<AssignmentRequestDetailResponse>(
+        `/assignment-requests/${requestId}/supervisor-review`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ decision }),
         },
       );
     },

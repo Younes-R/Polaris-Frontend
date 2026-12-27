@@ -7,10 +7,38 @@ export type SerializedStockState =
 
 export type AssignmentRequestStatus =
   | "PENDING"
+  | "PENDING_SUPERVISOR"
+  | "PENDING_ADMIN"
   | "PARTIALLY_APPROVED"
   | "APPROVED"
   | "REFUSED"
   | "CANCELED";
+
+export type UserRole =
+  | "ADMIN"
+  | "LAB_MEMBER"
+  | "WAITING_ASSIGNMENT"
+  | "INTERN";
+
+export type UserResponse = {
+  userId: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  role: UserRole;
+  supervisorId?: number | null;
+  supervisor?: {
+    firstName: string;
+    lastName: string;
+  } | null;
+};
+
+export type UpdateUserRoleDto = {
+  role: UserRole;
+  supervisorId?: number | null;
+};
+
+export type SupervisorReviewDecision = "APPROVE" | "REFUSE";
 
 export type AssignmentDecision = "APPROVED" | "REFUSED";
 
@@ -205,6 +233,8 @@ export type ResourceModelResponse = {
   trackingType: TrackingType;
   lowQuantityThreshold: number;
   createdAt?: string;
+  serialiazedStocks?: SerialiazedStock[];
+  bulkStocks?: BulkStock[];
 };
 
 export type ResourceWithStockResponse =
@@ -261,6 +291,7 @@ export type AssignmentRequestResponse = {
   neededByDate: string;
   returnDate: string;
   reviewedByUserId: number | null;
+  reviewedByUserId2?: number | null;
   createdAt: string;
   assignmentRequestItems: AssignmentRequestItemResponse[];
 };

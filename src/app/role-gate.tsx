@@ -7,18 +7,23 @@ import { useEffect, type ReactNode } from "react";
 import { useAuth, type AuthRole } from "./auth-provider";
 
 const adminRoles: AuthRole[] = ["ADMIN"];
-const memberRoles: AuthRole[] = ["ADMIN", "LAB_MEMBER"];
+const memberRoles: AuthRole[] = ["ADMIN", "LAB_MEMBER", "INTERN"];
+const reviewRoles: AuthRole[] = ["ADMIN", "LAB_MEMBER"];
 const noRoles: AuthRole[] = [];
 
 function allowedRoles(pathname: string): AuthRole[] | null {
   if (
     pathname === "/login" ||
+    pathname === "/register" ||
     pathname === "/auth/callback" ||
     pathname === "/"
   ) {
     return null;
   }
   if (pathname === "/requests" || pathname.startsWith("/requests/")) {
+    return reviewRoles;
+  }
+  if (pathname === "/users" || pathname.startsWith("/users/")) {
     return adminRoles;
   }
   if (
@@ -44,7 +49,7 @@ export function RoleGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const t = useTranslations("roleGate");
-  const { role, status, error, reloadProfile } = useAuth();
+  const { role, status, error, reloadProfile, signOut } = useAuth();
   const roles = allowedRoles(pathname);
 
   useEffect(() => {
@@ -59,7 +64,9 @@ export function RoleGate({ children }: { children: ReactNode }) {
   const failed = status === "error";
   const denied =
     status === "authenticated" && (!role || !roles.includes(role));
-  const blocked = checking || redirecting || failed || denied;
+  const waitingAssignment =
+    status === "authenticated" && role === "WAITING_ASSIGNMENT";
+  const blocked = checking || redirecting || failed || denied || waitingAssignment;
 
   return (
     <div className="role-gate">
@@ -77,6 +84,22 @@ export function RoleGate({ children }: { children: ReactNode }) {
         >
           {checking && <p>{t("checkingSession")}</p>}
           {redirecting && <p>{t("redirecting")}</p>}
+          {waitingAssignment && (
+            <>
+              <h1>{t("waitingAssignmentTitle")}</h1>
+              <p>{t("waitingAssignmentDescription")}</p>
+              <button
+                className="button secondary"
+                type="button"
+                onClick={() => {
+                  signOut();
+                  router.replace("/login");
+                }}
+              >
+                {t("signOut")}
+              </button>
+            </>
+          )}
           {failed && (
             <>
               <h1>{t("verificationFailed")}</h1>
@@ -90,7 +113,7 @@ export function RoleGate({ children }: { children: ReactNode }) {
               </button>
             </>
           )}
-          {denied && (
+          {denied && !waitingAssignment && (
             <>
               <h1>{t("accessDenied")}</h1>
               <p>{t("noPermission")}</p>
