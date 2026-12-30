@@ -9,6 +9,12 @@ import { useAuth, type AuthRole } from "./auth-provider";
 const adminRoles: AuthRole[] = ["ADMIN"];
 const memberRoles: AuthRole[] = ["ADMIN", "LAB_MEMBER", "INTERN"];
 const reviewRoles: AuthRole[] = ["ADMIN", "LAB_MEMBER"];
+const allRoles: AuthRole[] = [
+  "ADMIN",
+  "LAB_MEMBER",
+  "WAITING_ASSIGNMENT",
+  "INTERN",
+];
 const noRoles: AuthRole[] = [];
 
 function allowedRoles(pathname: string): AuthRole[] | null {
@@ -42,6 +48,9 @@ function allowedRoles(pathname: string): AuthRole[] | null {
   ) {
     return memberRoles;
   }
+  if (pathname === "/profile") {
+    return allRoles;
+  }
   return noRoles;
 }
 
@@ -65,7 +74,9 @@ export function RoleGate({ children }: { children: ReactNode }) {
   const denied =
     status === "authenticated" && (!role || !roles.includes(role));
   const waitingAssignment =
-    status === "authenticated" && role === "WAITING_ASSIGNMENT";
+    status === "authenticated" &&
+    role === "WAITING_ASSIGNMENT" &&
+    pathname !== "/profile";
   const blocked = checking || redirecting || failed || denied || waitingAssignment;
 
   return (

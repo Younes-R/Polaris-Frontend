@@ -1,10 +1,27 @@
 :root {
-  --background: #f6f7f9;
+  --background: var(--subtle-bg);
   --foreground: #17181a;
   --card: #ffffff;
   --border: #dde1e7;
   --muted: #69707d;
   --primary: #20242a;
+  --surface: #ffffff;
+  --subtle-bg: var(--subtle-bg);
+  --hairline: var(--hairline);
+  --overlay-bg: var(--overlay-bg);
+}
+
+[data-theme="dark"] {
+  --background: #14161a;
+  --foreground: #f2f4f7;
+  --card: #1d2025;
+  --border: #343942;
+  --muted: #a6adba;
+  --primary: #4b5260;
+  --surface: #24272d;
+  --subtle-bg: #191b1f;
+  --hairline: #2f333a;
+  --overlay-bg: rgba(20, 22, 26, 0.96);
 }
 
 html {
@@ -19,6 +36,13 @@ body {
 
 body {
   min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-root {
+  min-height: 100%;
+  flex: 1;
   display: flex;
   flex-direction: column;
   color: var(--foreground);
@@ -75,12 +99,13 @@ select {
   align-items: center;
   gap: 36px;
   padding: 0 40px;
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--overlay-bg);
   border-bottom: 1px solid var(--border);
 }
 
 .auth-header-button {
   min-height: 38px;
+  margin-left: auto;
   padding: 0 12px;
   white-space: nowrap;
 }
@@ -112,13 +137,88 @@ select {
   opacity: 0.6;
 }
 
+.account-menu {
+  position: relative;
+  margin-left: auto;
+}
+
+.account-menu-button {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--foreground);
+  cursor: pointer;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.account-menu-button .chevron {
+  font-size: 11px;
+}
+
+.account-menu-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+  min-width: 230px;
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgba(20, 24, 29, 0.18);
+}
+
+.account-menu-item {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.account-menu-item:hover {
+  background: var(--subtle-bg);
+}
+
+.account-menu-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.account-menu-divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--hairline);
+}
+
 .auth-message {
   width: min(520px, calc(100% - 40px));
   margin: 72px auto;
   padding: 24px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: white;
+  background: var(--surface);
 }
 
 .auth-message h1 {
@@ -150,7 +250,7 @@ select {
   gap: 12px;
   padding: 24px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--overlay-bg);
   text-align: center;
 }
 
@@ -174,7 +274,7 @@ select {
   padding: 28px;
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: white;
+  background: var(--surface);
 }
 
 .login-card h1 {
@@ -255,7 +355,7 @@ select {
 }
 
 .bundle-button {
-  margin-left: auto;
+  margin-left: 0;
   height: 40px;
   display: flex;
   align-items: center;
@@ -263,7 +363,7 @@ select {
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
   cursor: pointer;
 }
 
@@ -273,7 +373,7 @@ select {
   display: inline-grid;
   place-items: center;
   border-radius: 999px;
-  background: #edf0f3;
+  background: var(--hairline);
   font-size: 12px;
   font-weight: 700;
 }
@@ -334,7 +434,7 @@ select {
   width: 100%;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
   color: var(--foreground);
 }
 
@@ -395,7 +495,7 @@ select {
 
 .tracking-badge {
   padding: 5px 8px;
-  background: #edf0f3;
+  background: var(--hairline);
 }
 
 .tracking-badge.bulk {
@@ -442,7 +542,7 @@ select {
 .resource-card .tracking-note {
   min-height: 38px;
   padding-top: 12px;
-  border-top: 1px solid #edf0f3;
+  border-top: 1px solid var(--hairline);
   font-size: 12px;
 }
 
@@ -465,7 +565,7 @@ select {
 }
 
 .button.secondary {
-  background: white;
+  background: var(--surface);
   border-color: var(--border);
   color: var(--foreground);
 }
@@ -491,7 +591,7 @@ select {
   z-index: 31;
   width: min(520px, 100%);
   overflow-y: auto;
-  background: white;
+  background: var(--surface);
   box-shadow: -12px 0 32px rgba(20, 24, 29, 0.12);
 }
 
@@ -513,7 +613,7 @@ select {
   height: 36px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
   cursor: pointer;
 }
 
@@ -569,7 +669,7 @@ select {
 .quantity-control button {
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: white;
+  background: var(--surface);
   cursor: pointer;
 }
 
@@ -642,14 +742,14 @@ select {
   padding: 32px;
   border: 1px dashed var(--border);
   border-radius: 12px;
-  background: white;
+  background: var(--surface);
   text-align: center;
 }
 
 .empty-state.compact {
   min-height: 130px;
   border: 0;
-  background: #f6f7f9;
+  background: var(--subtle-bg);
 }
 
 .empty-state p {
@@ -665,7 +765,7 @@ select {
 .request-card {
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: white;
+  background: var(--surface);
   overflow: hidden;
 }
 
@@ -690,7 +790,7 @@ select {
 
 .status-badge {
   padding: 6px 9px;
-  background: #edf0f3;
+  background: var(--hairline);
   text-transform: capitalize;
 }
 
@@ -720,8 +820,8 @@ select {
   flex-wrap: wrap;
   gap: 8px 20px;
   padding: 12px 20px;
-  border-top: 1px solid #edf0f3;
-  border-bottom: 1px solid #edf0f3;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
   color: var(--muted);
   font-size: 13px;
 }
@@ -739,7 +839,7 @@ select {
 }
 
 .request-item + .request-item {
-  border-top: 1px solid #edf0f3;
+  border-top: 1px solid var(--hairline);
 }
 
 .request-item-right {
@@ -770,7 +870,7 @@ select {
   padding: 14px 18px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: white;
+  background: var(--surface);
   color: var(--foreground);
   text-align: left;
   cursor: pointer;
@@ -879,7 +979,7 @@ select {
   height: 38px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: white;
+  background: var(--surface);
   cursor: pointer;
   font-weight: 700;
 }
@@ -912,7 +1012,7 @@ select {
   align-items: center;
   gap: 10px;
   padding: 9px;
-  border: 1px solid #edf0f3;
+  border: 1px solid var(--hairline);
   border-radius: 7px;
 }
 
@@ -949,7 +1049,7 @@ select {
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: white;
+  background: var(--surface);
 }
 
 .low-stock,
@@ -986,7 +1086,7 @@ select {
   padding: 18px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: white;
+  background: var(--surface);
 }
 
 .inventory-card-header {
@@ -996,7 +1096,7 @@ select {
   gap: 16px;
   min-height: 70px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #edf0f3;
+  border-bottom: 1px solid var(--hairline);
 }
 
 .inventory-card-header h2 {
@@ -1022,7 +1122,7 @@ select {
 }
 
 .unit-row + .unit-row {
-  border-top: 1px solid #edf0f3;
+  border-top: 1px solid var(--hairline);
 }
 
 .unit-row > div {
@@ -1082,7 +1182,7 @@ select {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
-  border-top: 1px solid #edf0f3;
+  border-top: 1px solid var(--hairline);
 }
 
 .bulk-stock-row > div {
@@ -1117,7 +1217,7 @@ select {
   padding: 18px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: white;
+  background: var(--surface);
 }
 
 .acquisition-card-header {
@@ -1137,7 +1237,7 @@ select {
   gap: 8px 20px;
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px solid #edf0f3;
+  border-top: 1px solid var(--hairline);
   color: var(--muted);
   font-size: 13px;
 }
@@ -1241,7 +1341,7 @@ select {
   padding: 9px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
   color: var(--foreground);
 }
 
@@ -1257,7 +1357,7 @@ select {
   gap: 14px;
   padding: 12px;
   border-radius: 8px;
-  background: #f6f7f9;
+  background: var(--subtle-bg);
 }
 
 .selected-model-summary p {
@@ -1300,7 +1400,7 @@ select {
   align-items: end;
   gap: 10px;
   padding: 12px;
-  border: 1px solid #edf0f3;
+  border: 1px solid var(--hairline);
   border-radius: 8px;
 }
 
@@ -1383,7 +1483,7 @@ select {
   padding: 18px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: white;
+  background: var(--surface);
 }
 
 .loan-card-main,
@@ -1411,7 +1511,7 @@ select {
   flex-wrap: wrap;
   gap: 8px 18px;
   padding-top: 12px;
-  border-top: 1px solid #edf0f3;
+  border-top: 1px solid var(--hairline);
   color: var(--muted);
   font-size: 13px;
 }
@@ -1459,7 +1559,7 @@ select {
   padding: 9px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
   color: var(--foreground);
 }
 

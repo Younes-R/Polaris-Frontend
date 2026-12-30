@@ -2,6 +2,39 @@
   "language": {
     "label": "Choose language"
   },
+  "theme": {
+    "label": "Choose theme",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "accountMenu": {
+    "label": "Account & preferences",
+    "profile": "Profile",
+    "language": "Language",
+    "theme": "Theme",
+    "signOut": "Sign out"
+  },
+  "profile": {
+    "eyebrow": "Account",
+    "title": "Profile",
+    "subtitle": "View your account information and update your personal details.",
+    "loading": "Loading your profile…",
+    "accountInfoTitle": "Account information",
+    "editProfileTitle": "Edit profile",
+    "firstNameLabel": "First name",
+    "lastNameLabel": "Last name",
+    "emailLabel": "Email",
+    "phoneNumberLabel": "Phone number",
+    "roleLabel": "Role",
+    "supervisorTitle": "Supervisor",
+    "noSupervisorAssigned": "No supervisor assigned.",
+    "saveChanges": "Save changes",
+    "savingChanges": "Saving…",
+    "profileUpdatedSuccess": "Your profile has been updated.",
+    "profileLoadError": "Your profile could not be loaded.",
+    "profileUpdateError": "Your profile could not be updated.",
+    "invalidPhoneNumber": "Enter a valid whole-number phone number."
+  },
   "metadata": {
     "title": "Polaris Lab Inventory",
     "description": "Browse lab resources and manage assignment requests."

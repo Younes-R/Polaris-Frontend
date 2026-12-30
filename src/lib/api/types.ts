@@ -38,6 +38,36 @@ export type UpdateUserRoleDto = {
   supervisorId?: number | null;
 };
 
+export type UserProfile = {
+  userId: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phoneNumber: number | null;
+  role: UserRole;
+  supervisorId: number | null;
+  supervisor: {
+    firstName: string;
+    lastName: string;
+    email: string;
+  } | null;
+};
+
+export type UpdateProfilePayload = {
+  firstName?: string;
+  lastName?: string;
+  phoneNumber?: number;
+};
+
+export type UpdateProfileResponse = {
+  userId: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phoneNumber: number | null;
+  role: UserRole;
+};
+
 export type SupervisorReviewDecision = "APPROVE" | "REFUSE";
 
 export type AssignmentDecision = "APPROVED" | "REFUSED";
