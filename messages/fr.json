@@ -2,6 +2,39 @@
   "language": {
     "label": "Choisir la langue"
   },
+  "theme": {
+    "label": "Choisir le thème",
+    "light": "Clair",
+    "dark": "Sombre"
+  },
+  "accountMenu": {
+    "label": "Compte & préférences",
+    "profile": "Profil",
+    "language": "Langue",
+    "theme": "Thème",
+    "signOut": "Se déconnecter"
+  },
+  "profile": {
+    "eyebrow": "Compte",
+    "title": "Profil",
+    "subtitle": "Consultez les informations de votre compte et modifiez vos informations personnelles.",
+    "loading": "Chargement de votre profil…",
+    "accountInfoTitle": "Informations du compte",
+    "editProfileTitle": "Modifier le profil",
+    "firstNameLabel": "Prénom",
+    "lastNameLabel": "Nom",
+    "emailLabel": "E-mail",
+    "phoneNumberLabel": "Numéro de téléphone",
+    "roleLabel": "Rôle",
+    "supervisorTitle": "Superviseur",
+    "noSupervisorAssigned": "Aucun superviseur attribué.",
+    "saveChanges": "Enregistrer les modifications",
+    "savingChanges": "Enregistrement…",
+    "profileUpdatedSuccess": "Votre profil a été mis à jour.",
+    "profileLoadError": "Impossible de charger votre profil.",
+    "profileUpdateError": "Impossible de mettre à jour votre profil.",
+    "invalidPhoneNumber": "Saisissez un numéro de téléphone entier valide."
+  },
   "metadata": {
     "title": "Inventaire du laboratoire Polaris",
     "description": "Parcourez les ressources du laboratoire et gérez les demandes d’attribution."

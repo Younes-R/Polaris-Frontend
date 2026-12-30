@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import "./globals.css";
+import { getTheme } from "@/theme/theme-config";
 import { PolarisStoreProvider } from "./polaris-store";
 import { SiteHeader } from "./site-header";
 import { AuthProvider } from "./auth-provider";
@@ -29,7 +30,11 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${geistSans.variable} ${geistMono.variable}`}
+    >
       <body>
         <Suspense fallback={null}>
           <LocalizedApp>{children}</LocalizedApp>
@@ -42,15 +47,18 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
 async function LocalizedApp({ children }: { children: ReactNode }) {
   const locale = await getLocale();
   const messages = await getMessages();
+  const theme = await getTheme();
 
   return (
     <NextIntlClientProvider locale={locale} messages={messages}>
       <AuthProvider>
         <PolarisStoreProvider>
-          <SiteHeader />
-          <main className="app-main">
-            <RoleGate>{children}</RoleGate>
-          </main>
+          <div className="app-root" data-theme={theme}>
+            <SiteHeader theme={theme} />
+            <main className="app-main">
+              <RoleGate>{children}</RoleGate>
+            </main>
+          </div>
         </PolarisStoreProvider>
       </AuthProvider>
     </NextIntlClientProvider>
